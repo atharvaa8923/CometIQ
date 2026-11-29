@@ -1,3 +1,4 @@
+import { ProgramPicker, type ProgramOption } from "../../components/ProgramPicker";
 import { ArrowRight, FlaskConical, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Card, ErrorBox, Field } from "../../components/ui";
@@ -17,7 +18,7 @@ const Row = ({ label, a, b, better }: { label: string; a: React.ReactNode; b: Re
 /** "What if I switch to Finance?" — compare the current plan with a hypothetical program/goal. */
 export default function WhatIf({ goals, onSwitch }: { goals: string[]; onSwitch: () => void }) {
   const toast = useToast();
-  const programs = useApi<{ id: string; name: string; concentrations: { id: string; name: string }[] }[]>("/programs");
+  const programs = useApi<ProgramOption[]>("/programs");
   const [f, setF] = useState({ program_id: "", concentration_id: "", career_goal: "" });
   const [r, setR] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,8 +42,8 @@ export default function WhatIf({ goals, onSwitch }: { goals: string[]; onSwitch:
       <Card title={<span className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-flame-500" />Explore a different path — nothing changes until you switch</span>}>
         <ErrorBox error={err} />
         <div className="grid gap-3 md:grid-cols-4">
-          <Field label="What if I switch to…"><select className="input" value={f.program_id} onChange={(e) => setF({ ...f, program_id: e.target.value, concentration_id: "" })}>
-            <option value="">Choose a program</option>{programs.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+          <ProgramPicker label="What if I switch to…" programs={programs.data} value={f.program_id}
+            onChange={(id) => setF({ ...f, program_id: id, concentration_id: "" })} />
           <Field label="Concentration"><select className="input" value={f.concentration_id} onChange={(e) => setF({ ...f, concentration_id: e.target.value })} disabled={!prog?.concentrations.length}>
             <option value="">{prog?.concentrations.length ? "Any / undecided" : "None"}</option>{prog?.concentrations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
           <Field label="Career goal"><select className="input" value={f.career_goal} onChange={(e) => setF({ ...f, career_goal: e.target.value })}>

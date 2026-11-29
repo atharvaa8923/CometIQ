@@ -1,3 +1,4 @@
+import { ProgramPicker, type ProgramOption } from "../../components/ProgramPicker";
 import { AlertTriangle, CalendarRange, CheckCircle2, Circle, CircleDot, ClipboardCheck, Compass, Download, GraduationCap, Lock, Plus, Route, Save, Send, Sparkles, Target, Trash2, Wand2 } from "lucide-react";
 import WhatIf from "./WhatIf";
 import { useEffect, useState } from "react";
@@ -52,7 +53,7 @@ export function ReadinessCard({ r, title = "Career readiness" }: { r: Readiness;
 
 function Setup({ profile, goals, onSaved }: { profile: Profile; goals: string[]; onSaved: () => void }) {
   const toast = useToast();
-  const programs = useApi<{ id: string; name: string; type: string; concentrations: { id: string; name: string }[] }[]>("/programs");
+  const programs = useApi<ProgramOption[]>("/programs");
   const [f, setF] = useState<Profile>(profile);
   const [err, setErr] = useState<string | null>(null);
   const prog = programs.data?.find((p) => p.id === f.program_id);
@@ -64,8 +65,8 @@ function Setup({ profile, goals, onSaved }: { profile: Profile; goals: string[];
     <Card title="Your degree & career goal">
       <form onSubmit={save} className="grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2"><ErrorBox error={err} /></div>
-        <Field label="Program"><select className="input" required value={f.program_id ?? ""} onChange={(e) => setF({ ...f, program_id: e.target.value || null, concentration_id: null })}>
-          <option value="">Select your program…</option>{programs.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <div className="md:col-span-2"><ProgramPicker programs={programs.data} required value={f.program_id ?? ""}
+          onChange={(id) => setF({ ...f, program_id: id || null, concentration_id: null })} /></div>
         <Field label="Concentration / track"><select className="input" value={f.concentration_id ?? ""} onChange={(e) => setF({ ...f, concentration_id: e.target.value || null })} disabled={!prog?.concentrations.length}>
           <option value="">{prog?.concentrations.length ? "Undecided" : "None for this program"}</option>{prog?.concentrations.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <Field label="Career goal" hint="Drives course recommendations using live job-market demand"><select className="input" value={f.career_goal ?? ""} onChange={(e) => setF({ ...f, career_goal: e.target.value || null })}>
