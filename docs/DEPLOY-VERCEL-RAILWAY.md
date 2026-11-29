@@ -31,12 +31,13 @@ The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and
    JOB_SYNC_ENABLED=false
    EMAIL_PROVIDER=log
    LOG_FORMAT=json
+   RAILWAY_DOCKERFILE_PATH=Dockerfile.api
    ```
 
    - `${{secret(48)}}` makes Railway generate the secret. If your editor doesn't accept it, paste 48+ random characters from a password generator.
    - **Never change `SECRETS_KEY` afterwards:** it encrypts stored tokens and the badge-signing key.
    - `APP_URL` is the Vercel address from step 2. Fix it there if Vercel gives you a different one.
-4. **Give it a public address.** Open the backend service → **Settings → Networking → Generate Domain**. Edit the name to **`cometiq-api`**, so the address is `https://cometiq-api.up.railway.app`.
+4. **Give it a public address.** Open the backend service → **Settings → Networking → Generate Domain**. Railway names it after the service, for example `https://cometiq-api-production.up.railway.app`.
 
    If that name is taken, use another name, then change the one `destination` line in `frontend/vercel.json` on GitHub to match.
 5. **Deploy, then check.** `https://cometiq-api.up.railway.app/api/health` should show `{"status":"ok"}`. The first deploy creates the database tables and the admin account.
@@ -50,6 +51,8 @@ The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and
 5. **Invite faculty.** Go to **Organization** and copy the join code; faculty use it to register.
 
 If the Vercel address differs, update `APP_URL` in Railway and redeploy the backend.
+
+**Railway settings after 1 December 2026.** Railway stops reading `railway.json` then. The build keeps working, because the variable `RAILWAY_DOCKERFILE_PATH=Dockerfile.api` is set on the service. Set the health check once in the dashboard: backend service → **Settings → Deploy → Healthcheck Path** = `/api/health`.
 
 ## 3. Checks and drills (5 minutes)
 
