@@ -22,7 +22,8 @@ export function StackProgress() {
     <div className="space-y-4">
       <p className="rounded-xl border border-comet-200 bg-comet-50 p-4 text-sm text-comet-900"><b>Skill stacks</b> group faculty-verified badges into role-ready credentials.
         Complete every skill to earn the stack; employers who follow it are notified if you are open to opportunities.</p>
-      <div className="grid gap-4 lg:grid-cols-2">{active.map((s) => { const p = s.progress!; return (
+      <div className="grid gap-4 lg:grid-cols-2">{active.map((s) => { const p = s.progress ?? { done: 0, total: s.requirements.length, complete: false,
+        items: s.requirements.map((r) => ({ skill: r.skill, required_level: r.level, done: false, held: null, next_courses: [] })) }; return (
         <Card key={s.id} title={<span className="flex items-center gap-2"><Layers className="h-4 w-4 text-comet-700" aria-hidden />{s.name}</span>}
           actions={<span className={`chip ${p.complete ? "bg-green-50 text-green-800" : "bg-slate-100 text-slate-700"}`}>{p.complete ? "Complete" : `${p.done} of ${p.total}`}</span>}>
           <p className="text-sm text-slate-600">{s.description}</p>

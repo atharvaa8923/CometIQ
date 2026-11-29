@@ -38,7 +38,7 @@ def list_stacks(user: User = Depends(current_user), db: Session = Depends(get_db
     rows = [s for s in db.scalars(select(SkillStack).where(SkillStack.org_id == user.org_id).order_by(SkillStack.name))
             if s.is_active or user.role in ("faculty", "admin")]
     out = [_stack_out(db, s) for s in rows]
-    if user.role == "student":
+    if user.role in ("student", "admin"):   # admins can open the student views (CometPath) to try them
         basis = faculty_basis(db, user.org_id)
         held = stacksvc._held(db, user.id)
         out = [o | {"progress": stacksvc.progress(db, s, user.id, basis, held)} for o, s in zip(out, rows)]
