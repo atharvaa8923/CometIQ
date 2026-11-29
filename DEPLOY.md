@@ -3,7 +3,9 @@
 CometIQ is one container (API + web app) plus PostgreSQL. Uploaded certificates are stored in the
 database, so no persistent disk is needed.
 
-**Faculty pilot:** follow [docs/PILOT-DEPLOY.md](docs/PILOT-DEPLOY.md) (Render Blueprint `render.pilot.yaml`: two values to enter, readiness check and drills), then send [docs/UTD-IT-REQUEST.md](docs/UTD-IT-REQUEST.md) for NetID and Canvas.
+**Vercel (frontend) + Railway (backend):** follow [docs/DEPLOY-VERCEL-RAILWAY.md](docs/DEPLOY-VERCEL-RAILWAY.md).
+
+**Faculty pilot on Render:** follow [docs/PILOT-DEPLOY.md](docs/PILOT-DEPLOY.md) (Render Blueprint `render.pilot.yaml`: two values to enter, readiness check and drills), then send [docs/UTD-IT-REQUEST.md](docs/UTD-IT-REQUEST.md) for NetID and Canvas.
 
 ## Option 1 — Render (recommended, ~15 minutes)
 
