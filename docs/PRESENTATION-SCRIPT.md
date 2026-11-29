@@ -68,8 +68,8 @@ Live site: **https://cometiq.vercel.app**
 
 ## 6. What we are doing now (30 seconds)
 
-> "It is deployed as a **faculty-only pilot**: no demo data, and students can't sign up yet. Next steps:
-> 1. Faculty create accounts with a join code and try it on real syllabi.
+> "It is deployed as a **pilot for faculty and students**: no demo data, and advisors and employers come later. Next steps:
+> 1. Faculty and students create accounts with a join code; faculty try it on real syllabi.
 > 2. UTD IT connects NetID sign-in and a Canvas test course; we have prepared the exact requests.
 > 3. We run one real course end to end and fix what we learn.
 > 4. Then we open it to students and employers."
@@ -93,7 +93,7 @@ Live site: **https://cometiq.vercel.app**
 | Where do the job postings come from? | Handshake exports, public job feeds (Adzuna, USAJobs) and curated lists. Each report records exactly which postings it used. |
 | Is the score reliable? | It is a starting point. Faculty confirm or correct every skill, and their decisions are saved with their name and reason. The method is versioned, so old reports can be reproduced exactly. |
 | Does it need AI? | No. AI only helps with writing. The analysis is rule-based and transparent. |
-| What about student privacy? | Students give consent, can download or delete their data, and employers only see students who opt in. The pilot is faculty-only. |
+| What about student privacy? | Students give consent, can download or delete their data, and employers only see students who opt in. Employers can't join the pilot yet. |
 | How does it help accreditation? | It builds the AACSB assurance-of-learning report from the curriculum map, graded work, assessment results and faculty actions. It exports to Word or PDF. |
 | What does it cost to run? | About $5 a month on Railway during the pilot. Vercel has a free tier, though a university deployment may need a paid plan. |
-| What is next? | NetID and Canvas through UTD IT, one real course end to end, then students and employers. |
+| What is next? | NetID and Canvas through UTD IT, one real course end to end, then advisors and employers. |

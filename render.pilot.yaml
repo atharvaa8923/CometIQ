@@ -31,7 +31,7 @@ services:
       - key: SEED_DEMO
         value: "false"             # no demo accounts, no fictional postings
       - key: PILOT_ROLES
-        value: admin,faculty       # students, advisors and employers can't register or sign in
+        value: admin,faculty,student   # advisors and employers can't register or sign in
       - key: ORG_NAME
         value: The University of Texas at Dallas
       - key: BOOTSTRAP_ADMIN_EMAIL

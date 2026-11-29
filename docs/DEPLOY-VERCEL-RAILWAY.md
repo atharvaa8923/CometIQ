@@ -21,7 +21,7 @@ The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and
    DATABASE_URL=${{Postgres.DATABASE_URL}}
    ENV=production
    SEED_DEMO=false
-   PILOT_ROLES=admin,faculty
+   PILOT_ROLES=admin,faculty,student
    ORG_NAME=The University of Texas at Dallas
    JWT_SECRET=${{secret(48)}}
    SECRETS_KEY=${{secret(48)}}
