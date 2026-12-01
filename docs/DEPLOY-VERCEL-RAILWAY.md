@@ -8,12 +8,12 @@ Browser ──> Vercel  (React frontend; forwards /api/* to Railway)
 The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and LTI all work unchanged. Everything you need is in the repository: `frontend/vercel.json`, `railway.json` and `Dockerfile.api`.
 
 **Before you start:**
-- Merge [atharvaa8923/CometIQ#1](https://github.com/atharvaa8923/CometIQ/pull/1) on GitHub, so both services deploy from `main`.
+- The code is in **[212Program/comet_IQ](https://github.com/212Program/comet_IQ)**; both services deploy from its `main` branch.
 - Connect your GitHub account in Railway and in Vercel.
 
 ## 1. Railway: database and backend (10 minutes)
 
-1. **Create the project.** Railway → **New Project** → **Deploy from GitHub repo** → **atharvaa8923/CometIQ**. Railway finds `railway.json` and builds `Dockerfile.api`.
+1. **Create the project.** Railway → **New Project** → **Deploy from GitHub repo** → **212Program/comet_IQ**. Railway finds `railway.json` and builds `Dockerfile.api`.
 2. **Add the database.** In the project, **+ New → Database → PostgreSQL**.
 3. **Set the variables.** Open the backend service → **Variables** → **Raw Editor**, and paste:
 
@@ -44,7 +44,7 @@ The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and
 
 ## 2. Vercel: frontend (5 minutes)
 
-1. **Import the repository.** Vercel → **Add New → Project** → import **atharvaa8923/CometIQ**.
+1. **Import the repository.** Vercel → **Add New → Project** → import **212Program/comet_IQ**.
 2. **Set Root Directory to `frontend`.** Vercel reads `frontend/vercel.json`: the Vite build, the `/api` forwarding to Railway, and the security headers.
 3. **Name the project `cometiq`** so the address is `https://cometiq.vercel.app`, then **Deploy**.
 4. **Sign in** at `https://cometiq.vercel.app/login` with the admin email and password from step 1.

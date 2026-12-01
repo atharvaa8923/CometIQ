@@ -5,7 +5,7 @@ Everything is prepared in `render.pilot.yaml`. You need a Render account with Gi
 ## 1. Create the pilot (5 minutes)
 
 1. In Render, open **New → Blueprint**.
-2. Choose the repository **atharvaa8923/CometIQ**, branch **main**, and set the Blueprint path to **`render.pilot.yaml`**.
+2. Choose the repository **212Program/comet_IQ**, branch **main**, and set the Blueprint path to **`render.pilot.yaml`**.
 3. Render asks for two values:
    - `BOOTSTRAP_ADMIN_EMAIL`: your UTD email, which becomes the pilot administrator.
    - `BOOTSTRAP_ADMIN_PASSWORD`: at least 12 characters. You change it after your first sign-in.
