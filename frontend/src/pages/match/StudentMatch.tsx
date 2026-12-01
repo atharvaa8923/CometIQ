@@ -1,5 +1,7 @@
-import { BriefcaseBusiness, ExternalLink, FileUp, Lightbulb, Loader2, Plus, Send, TrendingUp } from "lucide-react";
+import { BriefcaseBusiness, Building2, ExternalLink, FileUp, Lightbulb, Loader2, Plus, Send, TrendingUp } from "lucide-react";
 import { Link } from "react-router-dom";
+import Badges from "./Badges";
+import { StackProgress } from "./Stacks";
 import EvidencePortal from "./EvidencePortal";
 import { useState } from "react";
 import { Badge, Card, Empty, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
@@ -17,11 +19,29 @@ interface Detail extends MatchResult { job: { id: string; title: string; company
 interface Me { headline: string | null; open_to_match: boolean; resume_filename: string | null; resume_preview: string; skills: { id: number; name: string; category: string; level: number; sources: string[] }[] }
 interface AppRow { id: string; status: string; score: number; initiated_by: string; updated_at: string; job: { id: string; title: string; company: string; location: string } }
 
+interface Interest { company: string; job: string | null; action: string; at: string }
+const ACTION_TEXT: Record<string, string> = { viewed: "viewed your profile", shortlisted: "shortlisted you", interview: "invited you to interview",
+  offer: "made you an offer", hired: "hired you", rejected: "decided not to move forward", applied: "received your application" };
+
+/** Which companies looked at or acted on this student: one line per company, most recent action. */
+function CompanyInterest() {
+  const { data } = useApi<Interest[]>("/match/me/interest");
+  if (!data?.length) return null;
+  const latest = [...new Map(data.map((r) => [r.company, r])).values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
+  return (
+    <Card title={<span className="flex items-center gap-2"><Building2 className="h-4 w-4 text-navy-500" />Companies interested in you ({new Set(data.map((r) => r.company)).size})</span>}>
+      <ul className="space-y-1.5 text-sm">{latest.map((r) => (
+        <li key={r.company}><b>{r.company}</b> {ACTION_TEXT[r.action] ?? r.action}{r.job ? <> for <i>{r.job}</i></> : null}
+          <span className="text-xs text-slate-500"> · {new Date(r.at).toLocaleDateString()}</span></li>))}</ul>
+      <p className="mt-2 text-xs text-slate-500">Only approved companies can see you, and only while "Let partner employers find me" is on in your skill profile.</p>
+    </Card>);
+}
+
 const STATUS_COLOR: Record<string, string> = { applied: "blue", shortlisted: "purple", interview: "orange", offer: "green", hired: "green", rejected: "red" };
 
 export default function StudentMatch() {
   const toast = useToast();
-  const [tab, setTab] = useState<"jobs" | "evidence" | "learn" | "profile" | "apps">("jobs");
+  const [tab, setTab] = useState<"jobs" | "evidence" | "badges" | "stacks" | "learn" | "profile" | "apps">("jobs");
   const learn = useApi<{ career_goal: string | null; skills: LearnSkill[] }>(tab === "learn" ? "/match/learn-next" : null);
   const [tips, setTips] = useState<Tips | null>(null);
   const [tipsBusy, setTipsBusy] = useState(false);
@@ -61,7 +81,8 @@ export default function StudentMatch() {
       <PageHeader icon={<BriefcaseBusiness className="h-5 w-5" />} accent="navy" title="CometMatch" subtitle="Student–Employer Talent Matching"
         actions={<label className="btn-primary cursor-pointer"><FileUp className="h-4 w-4" />{uploading ? "Analyzing…" : me.data?.resume_filename ? "Update resume" : "Upload resume"}
           <input type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "jobs", label: "Best-fit jobs" }, { id: "evidence", label: "Courses & certifications" }, { id: "learn", label: "Skills to learn next" }, { id: "profile", label: "Skill profile & resume tips" }, { id: "apps", label: `Applications${apps.data?.length ? ` (${apps.data.length})` : ""}` }]} />
+      <CompanyInterest />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "jobs", label: "Best-fit jobs" }, { id: "evidence", label: "Courses & certifications" }, { id: "badges", label: "Verified skill badges" }, { id: "stacks", label: "Skill stacks" }, { id: "learn", label: "Skills to learn next" }, { id: "profile", label: "Skill profile & resume tips" }, { id: "apps", label: `Applications${apps.data?.length ? ` (${apps.data.length})` : ""}` }]} />
 
       {tab === "jobs" && (
         <Card padded={false} title={<div className="flex flex-wrap items-center gap-3">
@@ -89,6 +110,8 @@ export default function StudentMatch() {
             </ul>)}
         </Card>)}
 
+      {tab === "badges" && <Badges />}
+      {tab === "stacks" && <StackProgress />}
       {tab === "evidence" && <EvidencePortal onChange={() => { me.reload(); jobs.reload(); }} />}
 
       {tab === "learn" && (

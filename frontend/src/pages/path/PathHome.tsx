@@ -1,3 +1,4 @@
+import { ProgramPicker, type ProgramOption } from "../../components/ProgramPicker";
 import { AlertTriangle, CalendarRange, CheckCircle2, Circle, CircleDot, ClipboardCheck, Compass, Download, GraduationCap, Lock, Plus, Route, Save, Send, Sparkles, Target, Trash2, Wand2 } from "lucide-react";
 import WhatIf from "./WhatIf";
 import { useEffect, useState } from "react";
@@ -6,8 +7,9 @@ import { CourseModal } from "../Catalog";
 import { api, download } from "../../lib/api";
 import { useApi } from "../../lib/hooks";
 import { useToast } from "../../lib/toast";
+import { StackProgress } from "../match/Stacks";
 
-interface Profile { program_id: string | null; concentration_id: string | null; career_goal: string | null; start_term: string; credits_per_term: number; include_summer: boolean }
+interface Profile { program_id: string | null; concentration_id: string | null; career_goal: string | null; start_term: string; credits_per_term: number; include_summer: boolean; expected_graduation?: string | null }
 interface Slot { or_group: number; status: string; options: { id: string; code: string; title: string; status: string | null }[] }
 interface Readiness { goal: string | null; job_count: number; now: number; with_plan: number; skills: { skill: string; category: string; demand: number; status: "have" | "partial" | "planned" | "gap"; courses_outside_plan: string[] }[] }
 interface Overview {
@@ -51,7 +53,7 @@ export function ReadinessCard({ r, title = "Career readiness" }: { r: Readiness;
 
 function Setup({ profile, goals, onSaved }: { profile: Profile; goals: string[]; onSaved: () => void }) {
   const toast = useToast();
-  const programs = useApi<{ id: string; name: string; type: string; concentrations: { id: string; name: string }[] }[]>("/programs");
+  const programs = useApi<ProgramOption[]>("/programs");
   const [f, setF] = useState<Profile>(profile);
   const [err, setErr] = useState<string | null>(null);
   const prog = programs.data?.find((p) => p.id === f.program_id);
@@ -63,13 +65,15 @@ function Setup({ profile, goals, onSaved }: { profile: Profile; goals: string[];
     <Card title="Your degree & career goal">
       <form onSubmit={save} className="grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2"><ErrorBox error={err} /></div>
-        <Field label="Program"><select className="input" required value={f.program_id ?? ""} onChange={(e) => setF({ ...f, program_id: e.target.value || null, concentration_id: null })}>
-          <option value="">Select your program…</option>{programs.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <div className="md:col-span-2"><ProgramPicker programs={programs.data} required value={f.program_id ?? ""}
+          onChange={(id) => setF({ ...f, program_id: id || null, concentration_id: null })} /></div>
         <Field label="Concentration / track"><select className="input" value={f.concentration_id ?? ""} onChange={(e) => setF({ ...f, concentration_id: e.target.value || null })} disabled={!prog?.concentrations.length}>
           <option value="">{prog?.concentrations.length ? "Undecided" : "None for this program"}</option>{prog?.concentrations.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <Field label="Career goal" hint="Drives course recommendations using live job-market demand"><select className="input" value={f.career_goal ?? ""} onChange={(e) => setF({ ...f, career_goal: e.target.value || null })}>
           <option value="">Not sure yet</option>{goals.map((g) => <option key={g}>{g}</option>)}</select></Field>
         <Field label="Start term"><input className="input" value={f.start_term} pattern="(Spring|Summer|Fall) \d{4}" onChange={(e) => setF({ ...f, start_term: e.target.value })} /></Field>
+        <Field label="Expected graduation" hint="e.g. Spring 2027. Companies can filter by it."><input className="input" placeholder="Spring 2027" value={f.expected_graduation ?? ""} pattern="(Spring|Summer|Fall) \d{4}"
+          onChange={(e) => setF({ ...f, expected_graduation: e.target.value || null })} /></Field>
         <Field label="Credit hours per term"><input type="number" min={3} max={18} className="input" value={f.credits_per_term} onChange={(e) => setF({ ...f, credits_per_term: +e.target.value })} /></Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" className="accent-comet-600" checked={f.include_summer} onChange={(e) => setF({ ...f, include_summer: e.target.checked })} />Take summer courses</label>
         <div className="md:col-span-2"><button className="btn-primary"><Save className="h-4 w-4" />Save</button></div>
@@ -83,7 +87,7 @@ export default function PathHome() {
   const prof = useApi<Profile & { career_goals: string[] }>("/path/profile");
   const ov = useApi<Overview>("/path/overview");
   const recs = useApi<{ eligible: Rec[]; blocked: Rec[]; career_goal: string | null }>("/path/recommendations");
-  const [tab, setTab] = useState<"plan" | "progress" | "recs" | "whatif" | "setup">("plan");
+  const [tab, setTab] = useState<"plan" | "progress" | "recs" | "stacks" | "whatif" | "setup">("plan");
   const review = useApi<Review | null>("/path/review");
   const savedPlan = useApi<{ term: string; credits: number; courses: { id: string; code: string; title: string; credits: number }[] }[]>("/path/saved");
   const [note, setNote] = useState("");
@@ -125,13 +129,14 @@ export default function PathHome() {
           <Stat label="Core requirements" value={`${p.core.done} / ${p.core.total}`} hint={`${p.core.planned} planned`} tone="flame" />
           <Stat label="Career readiness" value={o.readiness.goal ? `${Math.round(o.readiness.now)}% → ${Math.round(o.readiness.with_plan)}%` : "—"} hint={o.readiness.goal ?? "Set a goal"} tone="navy" />
         </div>)}
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "plan", label: "Semester plan" }, { id: "progress", label: "Degree progress" }, { id: "recs", label: "Recommended next" }, { id: "whatif", label: "What-if" }, { id: "setup", label: "Profile & goal" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "plan", label: "Semester plan" }, { id: "progress", label: "Degree progress" }, { id: "recs", label: "Recommended next" }, { id: "stacks", label: "Skill stacks" }, { id: "whatif", label: "What-if" }, { id: "setup", label: "Profile & goal" }]} />
 
       {p.program && <ReviewBanner r={review.data ?? null} hasPlan={p.sch.planned > 0} note={note} setNote={setNote} onSubmit={submitReview}
         onPdf={() => download("/path/plan.pdf", "CometPath-plan.pdf")} />}
 
       {tab === "whatif" && <WhatIf goals={prof.data.career_goals} onSwitch={() => { reloadAll(); setPlan(null); setTab("plan"); }} />}
 
+      {tab === "stacks" && <StackProgress />}
       {tab === "setup" && <Setup profile={prof.data} goals={prof.data.career_goals} onSaved={() => { reloadAll(); setPlan(null); setTab("plan"); }} />}
 
       {tab === "plan" && (!p.program ? <Empty icon={<GraduationCap className="h-8 w-8" />} title="Choose your program first" /> : (

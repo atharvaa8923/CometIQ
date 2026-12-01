@@ -60,6 +60,9 @@ def test_employer_deletion_closes_jobs(client):
     r = client.post("/api/auth/register", json={"full_name": "Temp Employer", "email": "temp.emp@x.edu", "password": "password123",
                                                 "role": "employer", "company": "TempCo", "join_code": "COMET-UTD", "accept_terms": True}).json()
     h = {"Authorization": f"Bearer {r['token']}"}
+    adm = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"email": "admin@cometiq.app", "password": "CometIQ2026!"}).json()["token"]}
+    cid = next(c["id"] for c in client.get("/api/admin/companies", headers=adm).json() if c["name"] == "TempCo")
+    client.post(f"/api/admin/companies/{cid}/status", headers=adm, json={"status": "approved"})   # new companies need approval
     j = client.post("/api/match/employer/jobs", headers=h, json={"title": "Analyst", "description": "SQL"}).json()
     client.post("/api/privacy/delete-account", headers=h, json={"password": "password123", "confirm": "DELETE"})
     with SessionLocal() as db:

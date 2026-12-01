@@ -1,0 +1,13 @@
+# Backend only (FastAPI): for Railway, with the frontend hosted separately on Vercel (docs/DEPLOY-VERCEL-RAILWAY.md).
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 WEB_CONCURRENCY=1 FORWARDED_ALLOW_IPS=*
+WORKDIR /app/backend
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/ ./
+RUN useradd -m cometiq && chown -R cometiq /app
+USER cometiq
+EXPOSE 8000
+# Railway assigns the port in $PORT. --proxy-headers + FORWARDED_ALLOW_IPS: the client address comes from
+# X-Forwarded-For (requests arrive through Vercel and Railway's proxies), so per-IP limits apply to the real client.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
