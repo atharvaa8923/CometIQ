@@ -17,7 +17,8 @@ def job_out(j: Job, with_desc: bool = False) -> dict:
     d = {"id": j.id, "title": j.title, "company": j.company, "location": j.location, "role_family": j.role_family,
          "employment_type": j.employment_type, "source": j.source, "url": j.url, "is_open": j.is_open,
          "posted_at": j.posted_at, "employer_id": j.employer_id,
-         "skills": [{"id": s.skill.id, "name": s.skill.name, "category": s.skill.category, "importance": s.importance} for s in j.skills]}
+         "skills": [{"id": s.skill.id, "name": s.skill.name, "category": s.skill.category, "importance": s.importance,
+                     "must_have": bool(s.must_have)} for s in j.skills]}
     if with_desc:
         d["description"] = j.description
     return d

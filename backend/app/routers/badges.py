@@ -123,8 +123,16 @@ def student_badges(sid: str, user: User = Depends(current_user), db: Session = D
     if not st or st.org_id != user.org_id or st.role != "student" or user.role not in ("employer", "advisor", "admin", "faculty"):
         raise HTTPException(404, "Student not found")
     prof = db.get(StudentProfile, sid)
+    from ..security import company_gate
+
+    company_gate(db, user)
     if user.role == "employer" and not (prof and prof.open_to_match):
         raise HTTPException(404, "Student not found")
+    if user.role == "employer":
+        from .match import log_activity
+
+        log_activity(db, user, sid, None, "viewed")
+        db.commit()
     return [badgesvc.out(b, public=True) for b in db.scalars(select(SkillBadge).where(SkillBadge.student_id == sid, SkillBadge.status == "active"))]
 
 

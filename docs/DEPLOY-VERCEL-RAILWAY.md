@@ -21,7 +21,7 @@ The browser only ever talks to the Vercel address, so sign-in, NetID, Canvas and
    DATABASE_URL=${{Postgres.DATABASE_URL}}
    ENV=production
    SEED_DEMO=false
-   PILOT_ROLES=admin,faculty,student
+   PILOT_ROLES=admin,faculty,student,employer
    ORG_NAME=The University of Texas at Dallas
    JWT_SECRET=${{secret(48)}}
    SECRETS_KEY=${{secret(48)}}
@@ -67,6 +67,20 @@ railway ssh -- python -m app.manage deletion-drill   # creates and deletes a thr
 1. Run `railway ssh -- python -m app.manage restore-check --json` and save the output.
 2. Restore the latest backup into a separate database. Use Railway's Postgres **Backups** tab where your plan includes backups, or `pg_dump` / `pg_restore` from your computer with the database's `DATABASE_PUBLIC_URL`.
 3. Run `restore-check` against the copy with `DATABASE_URL='<copy URL>'` in front of the command. The migration revision and the row counts should match.
+
+## Companies
+
+With `employer` in `PILOT_ROLES`, companies sign up at `/register?as=company` (no join code needed).
+
+1. **Waiting for approval.** A new company waits until an administrator approves it under **Companies**. Until then it sees nothing about students.
+2. **Approved.** Once approved, the company:
+   - uploads a job description (PDF, Word or text);
+   - marks the must-have skills;
+   - sees students ranked by verified skills. Only students who chose "Let partner employers find me" are included.
+3. **Records.** Every view, shortlist, interview, offer and hire is recorded. Students see which companies looked at them. The **Companies** page shows each job's eligible students, top matches and pipeline, plus the full activity log, with an Excel download.
+4. **Suspending.** Suspending a company closes its jobs and removes its access.
+
+Remove `employer` from `PILOT_ROLES` to close company sign-up.
 
 ## Notes
 

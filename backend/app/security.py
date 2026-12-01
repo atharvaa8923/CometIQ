@@ -66,12 +66,34 @@ def current_user(
     return user
 
 
-def require_roles(*roles: str):
-    """Dependency factory: allow only the given roles (admins are always allowed)."""
+def company_gate(db: Session, user: User) -> None:
+    """Employers see students and post jobs only once an administrator has approved their company."""
+    if user.role != "employer":
+        return
+    from .models import Company
 
-    def dep(user: User = Depends(current_user)) -> User:
+    c = db.get(Company, user.company_id) if user.company_id else None
+    if c is None or c.status == "pending":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your company is waiting for approval by the university. You'll be notified when it's approved.")
+    if c.status != "approved":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your company's access is suspended. Contact the university's CometIQ administrator.")
+
+
+def company_approved(db: Session, user: User) -> bool:
+    try:
+        company_gate(db, user)
+        return True
+    except HTTPException:
+        return False
+
+
+def require_roles(*roles: str):
+    """Dependency factory: allow only the given roles (admins are always allowed). Employers also need an approved company."""
+
+    def dep(user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
         if user.role != "admin" and user.role not in roles:
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"Requires role: {', '.join(roles)}")
+        company_gate(db, user)
         return user
 
     return dep

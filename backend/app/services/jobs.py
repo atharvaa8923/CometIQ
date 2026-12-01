@@ -96,10 +96,12 @@ def upsert_job(db: Session, data: dict, org_id: str | None = None, employer_id: 
     return job
 
 
-def set_job_skills(db: Session, job: Job, mapping: dict[str, str]) -> None:
+def set_job_skills(db: Session, job: Job, mapping: dict[str, str], must_have: set[str] | None = None) -> None:
+    """mapping: skill name → required | preferred. must_have: names a student must have to be eligible at all."""
     job.skills.clear()
     db.flush()
     ids = sk.skill_ids(db, mapping.keys())
     for name, imp in mapping.items():
         if name in ids:
-            job.skills.append(JobSkill(skill_id=ids[name], importance=imp if imp in ("required", "preferred") else "required"))
+            job.skills.append(JobSkill(skill_id=ids[name], importance=imp if imp in ("required", "preferred") else "required",
+                                       must_have=bool(must_have and name in must_have)))

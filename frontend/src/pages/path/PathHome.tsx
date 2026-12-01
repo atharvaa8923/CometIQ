@@ -9,7 +9,7 @@ import { useApi } from "../../lib/hooks";
 import { useToast } from "../../lib/toast";
 import { StackProgress } from "../match/Stacks";
 
-interface Profile { program_id: string | null; concentration_id: string | null; career_goal: string | null; start_term: string; credits_per_term: number; include_summer: boolean }
+interface Profile { program_id: string | null; concentration_id: string | null; career_goal: string | null; start_term: string; credits_per_term: number; include_summer: boolean; expected_graduation?: string | null }
 interface Slot { or_group: number; status: string; options: { id: string; code: string; title: string; status: string | null }[] }
 interface Readiness { goal: string | null; job_count: number; now: number; with_plan: number; skills: { skill: string; category: string; demand: number; status: "have" | "partial" | "planned" | "gap"; courses_outside_plan: string[] }[] }
 interface Overview {
@@ -72,6 +72,8 @@ function Setup({ profile, goals, onSaved }: { profile: Profile; goals: string[];
         <Field label="Career goal" hint="Drives course recommendations using live job-market demand"><select className="input" value={f.career_goal ?? ""} onChange={(e) => setF({ ...f, career_goal: e.target.value || null })}>
           <option value="">Not sure yet</option>{goals.map((g) => <option key={g}>{g}</option>)}</select></Field>
         <Field label="Start term"><input className="input" value={f.start_term} pattern="(Spring|Summer|Fall) \d{4}" onChange={(e) => setF({ ...f, start_term: e.target.value })} /></Field>
+        <Field label="Expected graduation" hint="e.g. Spring 2027. Companies can filter by it."><input className="input" placeholder="Spring 2027" value={f.expected_graduation ?? ""} pattern="(Spring|Summer|Fall) \d{4}"
+          onChange={(e) => setF({ ...f, expected_graduation: e.target.value || null })} /></Field>
         <Field label="Credit hours per term"><input type="number" min={3} max={18} className="input" value={f.credits_per_term} onChange={(e) => setF({ ...f, credits_per_term: +e.target.value })} /></Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" className="accent-comet-600" checked={f.include_summer} onChange={(e) => setF({ ...f, include_summer: e.target.checked })} />Take summer courses</label>
         <div className="md:col-span-2"><button className="btn-primary"><Save className="h-4 w-4" />Save</button></div>

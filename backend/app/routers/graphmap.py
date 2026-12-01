@@ -28,6 +28,10 @@ def _visible_students(db: Session, user: User, program_id: str | None) -> tuple[
     if user.role in ("admin", "advisor"):
         return list(db.execute(q.order_by(User.full_name).limit(40)).all()), "named"
     if user.role == "employer":
+        from ..security import company_approved
+
+        if not company_approved(db, user):   # a company awaiting approval sees counts only, no names
+            return list(db.execute(q.where(StudentProfile.open_to_match)).all()), "aggregate"
         return list(db.execute(q.where(StudentProfile.open_to_match).order_by(User.full_name).limit(40)).all()), "named"
     if user.role == "student":
         return list(db.execute(q.where(User.id == user.id)).all()), "self"

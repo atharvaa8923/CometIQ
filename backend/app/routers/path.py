@@ -31,7 +31,8 @@ def _profile(db: Session, user: User) -> StudentProfile:
 
 def _profile_out(p: StudentProfile) -> dict:
     return {"program_id": p.program_id, "concentration_id": p.concentration_id, "career_goal": p.career_goal,
-            "start_term": p.start_term, "credits_per_term": p.credits_per_term, "include_summer": p.include_summer}
+            "start_term": p.start_term, "credits_per_term": p.credits_per_term, "include_summer": p.include_summer,
+            "expected_graduation": p.expected_graduation}
 
 
 @router.get("/profile")
@@ -48,6 +49,7 @@ class ProfileIn(BaseModel):
     start_term: str = Field("Fall 2026", pattern=r"^(Spring|Summer|Fall) \d{4}$")
     credits_per_term: int = Field(9, ge=3, le=18)
     include_summer: bool = False
+    expected_graduation: str | None = Field(None, pattern=r"^(Spring|Summer|Fall) \d{4}$")   # optional; companies can filter on it
 
 
 @router.put("/profile")
@@ -63,8 +65,12 @@ def put_profile(body: ProfileIn, user: User = Depends(student), db: Session = De
             raise HTTPException(400, "Concentration does not belong to the program")
     if body.career_goal and body.career_goal not in ROLE_FAMILIES:
         raise HTTPException(400, "Unknown career goal")
-    for k, v in body.model_dump().items():
+    data = body.model_dump()
+    grad = data.pop("expected_graduation")
+    for k, v in data.items():
         setattr(p, k, v)
+    if "expected_graduation" in body.model_fields_set:   # only changed when sent: older clients don't erase it
+        p.expected_graduation = grad
     audit(db, user, "path.profile", career_goal=body.career_goal)
     db.commit()
     return _profile_out(p)

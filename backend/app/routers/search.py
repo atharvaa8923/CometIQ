@@ -71,7 +71,9 @@ def search(q: str, type: str = "all", limit: int = 20, user: User = Depends(curr
         out["jobs"] = [{"type": "job", "id": j.id, "title": j.title, "subtitle": " · ".join(x for x in (j.company, j.location) if x),
                         "link": "/match" if user.role in ("student", "employer") else "/gap?tab=jobs"} for j in db.scalars(stmt.limit(limit))]
 
-    if type in ("all", "students") and user.role in ("employer", "advisor", "admin"):
+    from ..security import company_approved
+
+    if type in ("all", "students") and user.role in ("employer", "advisor", "admin") and company_approved(db, user):
         stmt = (select(User, StudentProfile).join(StudentProfile, StudentProfile.user_id == User.id)
                 .where(User.org_id == user.org_id, User.role == "student", User.is_active))
         if user.role == "employer":

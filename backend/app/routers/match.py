@@ -20,6 +20,32 @@ employer = require_roles("employer")
 APP_STATUSES = ("applied", "shortlisted", "interview", "offer", "hired", "rejected")
 
 
+def log_activity(db: Session, user: User, student_id: str, job_id: str | None, action: str) -> None:
+    """Record what a company did with a student. Views are recorded once per company, student and job per day."""
+    from datetime import datetime, timedelta, timezone
+
+    from ..models import EmployerActivity
+
+    if user.role != "employer":
+        return
+    if action == "viewed" and db.scalar(select(EmployerActivity.id).where(
+            EmployerActivity.company_id == user.company_id, EmployerActivity.student_id == student_id,
+            EmployerActivity.job_id.is_(job_id) if job_id is None else EmployerActivity.job_id == job_id,
+            EmployerActivity.action == "viewed", EmployerActivity.created_at > datetime.now(timezone.utc) - timedelta(days=1))):
+        return
+    first_view = action == "viewed" and not db.scalar(select(EmployerActivity.id).where(
+        EmployerActivity.company_id == user.company_id, EmployerActivity.student_id == student_id).limit(1))
+    db.add(EmployerActivity(org_id=user.org_id, company_id=user.company_id, employer_id=user.id, student_id=student_id,
+                            job_id=job_id, action=action))
+    stu = db.get(User, student_id) if first_view else None
+    if stu:   # tell the student once per company; shortlist/interview/offer already notify through the pipeline
+        from ..models import Company
+        co = db.get(Company, user.company_id)
+        job = db.get(Job, job_id) if job_id else None
+        notify(db, stu, "match.viewed", f"{co.name if co else 'A company'} viewed your profile",
+               f"They looked at your skills{f' for {job.title}' if job else ''}. Keep your skills and resume up to date.", "/match")
+
+
 def _visible_jobs(user: User):
     return select(Job).where(Job.is_open, (Job.org_id == user.org_id) | Job.org_id.is_(None))
 
@@ -124,6 +150,17 @@ def apply(jid: str, body: ApplyIn, user: User = Depends(student), db: Session = 
     return {"status": app.status, "score": score}
 
 
+@router.get("/me/interest")
+def my_interest(user: User = Depends(student), db: Session = Depends(get_db)):
+    """Companies that looked at or acted on this student (company and job only: never the recruiter's name)."""
+    from ..models import Company, EmployerActivity
+
+    rows = db.execute(select(EmployerActivity, Company.name, Job.title).join(Company, Company.id == EmployerActivity.company_id)
+                      .outerjoin(Job, Job.id == EmployerActivity.job_id).where(EmployerActivity.student_id == user.id)
+                      .order_by(EmployerActivity.created_at.desc()).limit(100)).all()
+    return [{"company": name, "job": title, "action": a.action, "at": a.created_at} for a, name, title in rows]
+
+
 @router.get("/applications")
 def my_applications(user: User = Depends(student), db: Session = Depends(get_db)):
     rows = db.scalars(select(Application).where(Application.student_id == user.id).order_by(Application.updated_at.desc()))
@@ -141,6 +178,22 @@ class ExtractIn(BaseModel):
 def preview_skills(body: ExtractIn, user: User = Depends(employer), db: Session = Depends(get_db)):
     mapping, engine = jobsvc.extract_job_skills(body.title, body.description)
     return {"engine": engine, "skills": [{"name": k, "importance": v} for k, v in mapping.items()]}
+
+
+@router.post("/employer/parse-job")
+async def parse_job(file: UploadFile = File(...), user: User = Depends(employer), db: Session = Depends(get_db)):
+    """Read an uploaded job description (PDF, Word or text) and propose the title, description and skills.
+    Nothing is saved: the company reviews the result, then posts it."""
+    _, text = await parser.read_upload(file)
+    text = (text or "").strip()
+    if len(text) < 40:
+        raise HTTPException(400, "Couldn't read enough text from that file. Try a PDF or Word file, or paste the description.")
+    lines = [ln.strip(" \t•-*") for ln in text.splitlines() if ln.strip()]
+    title = next((ln for ln in lines[:8] if 3 <= len(ln) <= 90 and not ln.lower().startswith(("about", "company", "job description"))), lines[0][:90])
+    title = title.removeprefix("Job Title:").removeprefix("Title:").strip()
+    mapping, engine = jobsvc.extract_job_skills(title, text)
+    return {"title": title[:300], "description": text[:20000], "engine": engine, "filename": file.filename,
+            "skills": [{"name": k, "importance": v, "must_have": False} for k, v in mapping.items()]}
 
 
 class PostIn(BaseModel):
@@ -169,12 +222,18 @@ def employer_jobs(user: User = Depends(employer), db: Session = Depends(get_db))
     return [{**job_out(j), "applications": counts.get(j.id, 0)} for j in db.scalars(q.order_by(Job.posted_at.desc()))]
 
 
+def _must(skills: list[dict] | None) -> set[str]:
+    return {s["name"] for s in (skills or []) if s.get("must_have")}
+
+
 @router.post("/employer/jobs", status_code=201)
 def post_job(body: PostIn, user: User = Depends(employer), db: Session = Depends(get_db)):
     override = {s["name"]: s.get("importance", "required") for s in body.skills} if body.skills else None
     j = jobsvc.upsert_job(db, {"title": body.title, "company": user.company or user.org.name, "location": body.location,
                                "employment_type": body.employment_type, "description": body.description, "url": body.url,
                                "source": "employer"}, org_id=user.org_id, employer_id=user.id, skills_override=override)
+    if override and _must(body.skills):
+        jobsvc.set_job_skills(db, j, override, _must(body.skills))
     audit(db, user, "match.job.post", title=body.title)
     db.commit()
     return job_out(j, True)
@@ -186,20 +245,39 @@ def update_job(jid: str, body: PostIn, user: User = Depends(employer), db: Sessi
     j.title, j.location, j.employment_type, j.description, j.url, j.is_open = (
         body.title, body.location, body.employment_type, body.description, body.url, body.is_open)
     if body.skills is not None:
-        jobsvc.set_job_skills(db, j, {s["name"]: s.get("importance", "required") for s in body.skills})
+        jobsvc.set_job_skills(db, j, {s["name"]: s.get("importance", "required") for s in body.skills}, _must(body.skills))
     db.commit()
     return job_out(j, True)
 
 
 @router.get("/employer/jobs/{jid}/candidates")
-def candidates(jid: str, min_score: float = 0, limit: int = 100, user: User = Depends(employer), db: Session = Depends(get_db)):
+def candidates(jid: str, min_score: float = 0, limit: int = 100, program_id: str = "", stem_only: bool = False,
+               graduating_by: str = "", only_eligible: bool = False, user: User = Depends(employer), db: Session = Depends(get_db)):
+    """Students ranked for a job. Eligible = has every must-have skill; filters: program, STEM programs, graduating by a term."""
     from ..services.cache import cached
 
     j = _own_job(db, user, jid)
-    return cached(db, user.org_id, ("candidates", jid, min_score, limit), lambda: _candidates(j, min_score, limit, user, db))
+    f = {"program_id": program_id, "stem_only": stem_only, "graduating_by": graduating_by.strip(), "only_eligible": only_eligible}
+    return cached(db, user.org_id, ("candidates", jid, min_score, limit, tuple(sorted(f.items()))),
+                  lambda: _candidates(j, min_score, limit, user, db, **f))
 
 
-def _candidates(j, min_score: float, limit: int, user: User, db: Session):
+MUST_LEVEL = 0.5   # a must-have counts as met when the student has at least practiced it (level ≥ 0.5)
+
+
+def eligibility(j, m: dict) -> tuple[bool, list[str]]:
+    must = {js.skill.name for js in j.skills if js.must_have}
+    if not must:
+        return True, []
+    have = {x["skill"]: x["level"] for x in (*m["matched"], *m["partial"])}
+    missing = sorted(n for n in must if have.get(n, 0) < MUST_LEVEL)
+    return not missing, missing
+
+
+def _candidates(j, min_score: float, limit: int, user: User, db: Session, program_id: str = "", stem_only: bool = False,
+                graduating_by: str = "", only_eligible: bool = False):
+    from ..services.path import term_key
+
     apps = {a.student_id: a for a in db.scalars(select(Application).where(Application.job_id == j.id))}
     rows = db.execute(select(User, StudentProfile).join(StudentProfile, StudentProfile.user_id == User.id)
                       .where(User.org_id == user.org_id, User.role == "student", User.is_active)).all()
@@ -209,19 +287,34 @@ def _candidates(j, min_score: float, limit: int, user: User, db: Session):
     rows = [(u, prof) for u, prof in rows if prof.open_to_match or u.id in apps]
     all_sk = matchsvc.students_skills(db, [u.id for u, _ in rows])
     all_bn = matchsvc.students_bonuses(db, [u.id for u, _ in rows])
+    stem = {p.id for p in db.scalars(select(Program).where(Program.org_id == user.org_id, Program.is_stem))}
+    grad_cut = term_key(graduating_by) if graduating_by else None
     for u, prof in rows:
+        if program_id and prof.program_id != program_id:
+            continue
+        if stem_only and prof.program_id not in stem:
+            continue
+        if grad_cut and (not prof.expected_graduation or term_key(prof.expected_graduation) == (0, 0)
+                         or term_key(prof.expected_graduation) > grad_cut):
+            continue
         sk_, bn = all_sk.get(u.id, {}), all_bn.get(u.id, [])
         m = matchsvc.score_job(j, sk_, bonuses=bn)
         if m["score"] < min_score and u.id not in apps:
             continue
+        ok, missing_must = eligibility(j, m)
+        if only_eligible and not ok and u.id not in apps:
+            continue
         a = apps.get(u.id)
         out.append({"student": {"id": u.id, "name": u.full_name, "headline": prof.headline, "program": progs.get(prof.program_id),
                                 "concentration": concs.get(prof.concentration_id), "career_goal": prof.career_goal,
-                                "has_resume": bool(prof.resume_filename)},
-                    **m, "application": {"status": a.status, "initiated_by": a.initiated_by} if a else None})
-    out.sort(key=lambda x: (x["application"] is None, -x["score"]))
+                                "has_resume": bool(prof.resume_filename), "expected_graduation": prof.expected_graduation,
+                                "stem": prof.program_id in stem},
+                    **m, "eligible": ok, "missing_must_have": missing_must,
+                    "application": {"status": a.status, "initiated_by": a.initiated_by} if a else None})
+    out.sort(key=lambda x: (x["application"] is None, not x["eligible"], -x["score"]))
     limit = max(1, min(limit, 500))
-    return {"job": job_out(j), "candidates": out[:limit], "total": len(out), "limit": limit}
+    return {"job": job_out(j), "candidates": out[:limit], "total": len(out), "eligible_total": sum(c["eligible"] for c in out),
+            "limit": limit, "must_have": [js.skill.name for js in j.skills if js.must_have]}
 
 
 class StatusIn(BaseModel):
@@ -242,6 +335,7 @@ def set_status(jid: str, sid: str, body: StatusIn, user: User = Depends(employer
         db.add(a)
     a.status, a.score = body.status, score
     audit(db, user, "match.candidate.status", job=j.title, student=stu.email, status=body.status)
+    log_activity(db, user, stu.id, j.id, body.status)
     msg = {"shortlisted": (f"{j.company} invited you to apply", f"{j.company} shortlisted you for {j.title}. Open CometMatch to accept the invitation."),
            "interview": (f"Interview stage: {j.title}", f"{j.company} moved your application for {j.title} to the interview stage."),
            "offer": (f"Offer: {j.title}", f"Congratulations — {j.company} marked an offer for {j.title}."),
@@ -307,6 +401,8 @@ def explain_for_employer(jid: str, sid: str, user: User = Depends(employer), db:
         raise HTTPException(404, "Student not found")
     if not prof.open_to_match and not db.scalar(select(Application.id).where(Application.job_id == j.id, Application.student_id == sid)):
         raise HTTPException(404, "Student not found")
+    log_activity(db, user, sid, j.id, "viewed")
+    db.commit()
     sk_, bn = matchsvc.student_profile(db, sid)
     m = matchsvc.score_job(j, sk_, matchsvc.teaching_courses(db, user.org_id), bonuses=bn)
     exp, engine = match_ai.explain(j, m, "employer", stu.full_name)

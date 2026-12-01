@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..models import Organization, PasswordReset, StudentProfile, User
-from ..schemas import LoginIn, RegisterIn, user_out
+from ..schemas import CompanyRegisterIn, LoginIn, RegisterIn, user_out
 from ..security import audit, create_token, current_user, hash_password, verify_password
 from ..services import tasks
 
@@ -102,8 +102,15 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
         role = "admin"  # creator of a new organization administers it
     else:
         raise HTTPException(400, "Provide an organization join code or a new organization name")
+    if role == "employer" and len((body.company or "").strip()) < 2:
+        raise HTTPException(400, "Enter your company's name")
     user = User(org_id=org.id, email=email, full_name=body.full_name.strip(), role=role,
                 company=body.company, password_hash=hash_password(body.password))
+    if role == "employer":   # every new company waits for an administrator's approval
+        from ..services import companies
+
+        c = companies.create_pending(db, org.id, body.company, None)
+        user.company, user.company_id = c.name, c.id
     from .privacy import POLICY_VERSION
 
     user.consent_version, user.consent_at = POLICY_VERSION, datetime.now(timezone.utc)
@@ -112,6 +119,38 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
     if role == "student":
         db.add(StudentProfile(user_id=user.id))
     audit(db, user, "register", role=role)
+    db.commit()
+    db.refresh(user)
+    return {"token": create_token(user), "user": user_out(user)}
+
+
+@router.post("/register-company", status_code=201)
+def register_company(body: CompanyRegisterIn, db: Session = Depends(get_db)):
+    """Companies sign up without the university's join code. They can sign in at once, but see no students and
+    post no jobs until an administrator approves the company."""
+    from ..integrations.accounts import AccountError, home_org
+    from ..services import companies
+
+    if not _role_allowed("employer"):
+        raise HTTPException(403, "Company sign-up is not open yet")
+    if not body.accept_terms:
+        raise HTTPException(400, "Please accept the privacy notice and terms of use")
+    email = body.email.lower()
+    if db.scalar(select(User.id).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Email already registered")
+    try:
+        org = home_org(db)
+    except AccountError as e:
+        raise HTTPException(503, str(e))
+    c = companies.create_pending(db, org.id, body.company_name, body.website)
+    user = User(org_id=org.id, email=email, full_name=body.full_name.strip(), role="employer", company=c.name, company_id=c.id,
+                password_hash=hash_password(body.password))
+    from .privacy import POLICY_VERSION
+
+    user.consent_version, user.consent_at = POLICY_VERSION, datetime.now(timezone.utc)
+    db.add(user)
+    db.flush()
+    audit(db, user, "register.company", company=c.name)
     db.commit()
     db.refresh(user)
     return {"token": create_token(user), "user": user_out(user)}

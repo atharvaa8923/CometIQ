@@ -43,6 +43,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), index=True)
     company: Mapped[str | None] = mapped_column(String(200))  # employers
+    company_id: Mapped[str | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)  # employers
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # tokens issued earlier are revoked
@@ -51,6 +52,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     org: Mapped[Organization] = relationship()
+    company_ref: Mapped["Company | None"] = relationship(foreign_keys=[company_id])
 
 
 # ── Skills (global taxonomy) ───────────────────────────────────────────────────
@@ -183,6 +185,7 @@ class JobSkill(Base):
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
     skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), index=True)
     importance: Mapped[str] = mapped_column(String(20), default="required")  # required|preferred
+    must_have: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # students without it are not eligible
 
     skill: Mapped[Skill] = relationship(lazy="joined")
 
@@ -540,6 +543,7 @@ class StudentProfile(Base):
     resume_text: Mapped[str | None] = mapped_column(Text)
     resume_skills: Mapped[list] = mapped_column(JSON, default=list)  # skill ids
     open_to_match: Mapped[bool] = mapped_column(Boolean, default=True)
+    expected_graduation: Mapped[str | None] = mapped_column(String(20))   # e.g. "Spring 2027"; employers can filter on it
 
 
 class StudentCourse(Base):
@@ -701,6 +705,34 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(80))
     detail: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# ── Companies (employer accounts) ──────────────────────────────────────────────
+class Company(Base):
+    """An employer organization. Its people see students only after an administrator approves it."""
+    __tablename__ = "companies"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    website: Mapped[str | None] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)   # pending | approved | suspended
+    status_note: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(String(32))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class EmployerActivity(Base):
+    """What a company did with a student (viewed, shortlisted, interviewed, offered, hired, ...): for the admin and the student."""
+    __tablename__ = "employer_activity"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    company_id: Mapped[str | None] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    employer_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), index=True)
+    action: Mapped[str] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
 # ── Assurance of learning (AACSB) ──────────────────────────────────────────────
@@ -891,6 +923,7 @@ _CHECKS = [
     (GapDecision, "decision", _in("decision", "add_here", "covered_elsewhere", "defer", "out_of_scope")),
     (GapDecision, "status", _in("status", "open", "drafted", "implemented", "superseded")),
     (CurriculumProposal, "status", _in("status", "draft", "in_review", "changes_requested", "approved", "adopted", "withdrawn")),
+    (Company, "status", _in("status", "pending", "approved", "suspended")),
     (ProgramGoal, "target_pct", "target_pct BETWEEN 1 AND 100"),
     (AssessmentResult, "measure_type", _in("measure_type", "direct", "indirect")),
     (AssessmentResult, "students_meeting", "students_meeting >= 0 AND students_meeting <= students_assessed"),

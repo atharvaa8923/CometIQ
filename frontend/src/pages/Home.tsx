@@ -1,3 +1,4 @@
+import { CompanyStatus } from "./match/MatchHome";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Card, PageHeader } from "../components/ui";
@@ -16,6 +17,8 @@ const NEXT: Record<string, string> = {
 export default function Home() {
   const { user } = useAuth();
   if (!user) return null;
+  if (user.role === "employer" && user.company_account && user.company_account.status !== "approved")
+    return <CompanyStatus name={user.company_account.name} status={user.company_account.status} />;
   const mods = MODULES.filter((m) => m.roles.includes(user.role));
   return (
     <div>

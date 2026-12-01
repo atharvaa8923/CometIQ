@@ -5,6 +5,7 @@ export type Role = "admin" | "faculty" | "student" | "employer" | "advisor";
 export interface User {
   id: string; email: string; full_name: string; role: Role; company?: string | null; email_notifications?: boolean; consent_version?: string | null;
   sso?: boolean;   // signed in with single sign-on: no CometIQ password
+  company_account?: { name: string; status: "pending" | "approved" | "suspended" } | null;   // employers
   org: { id: string; name: string; slug: string; plan: string };
 }
 interface AuthCtx {

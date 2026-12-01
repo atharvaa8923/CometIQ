@@ -66,6 +66,10 @@ def collect(db: Session, user: User) -> dict:
     from ..models import CanvasConnection, UserIdentity
 
     data["single_sign_on"] = [_row(i) for i in db.scalars(select(UserIdentity).where(UserIdentity.user_id == uid))]
+    from ..models import Company, EmployerActivity
+
+    data["company_interest"] = [{"company": name, "action": a.action, "at": _iso(a.created_at)} for a, name in db.execute(
+        select(EmployerActivity, Company.name).join(Company, Company.id == EmployerActivity.company_id).where(EmployerActivity.student_id == uid)).all()]
     conn = db.get(CanvasConnection, uid)
     if conn:   # the tokens themselves are secrets, not personal data, and are not exported
         data["canvas_connection"] = _row(conn, skip=("access_token", "refresh_token"))
@@ -111,6 +115,10 @@ def erase(db: Session, user: User) -> None:
                                                                               SkillBadge.credentials_assertion_id.is_not(None))):
         db.add(Task(org_id=user.org_id, kind="credentials.revoke", payload={"assertion_id": aid, "reason": "Account deleted"}))
     db.execute(delete(UserIdentity).where(UserIdentity.user_id == uid))
+    from ..models import EmployerActivity
+
+    db.execute(delete(EmployerActivity).where(EmployerActivity.student_id == uid))
+    db.execute(update(EmployerActivity).where(EmployerActivity.employer_id == uid).values(employer_id=None))
     conn = db.get(CanvasConnection, uid)
     if conn:
         from ..integrations import canvas

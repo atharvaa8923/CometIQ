@@ -94,6 +94,13 @@ def seed_demo(db: Session) -> None:
         u.consent_version = POLICY_VERSION
     db.add_all(users.values())
     db.flush()
+    from .models import Company
+
+    demo_co = Company(org_id=org.id, name="Lone Star Analytics", website="https://example.com", status="approved",
+                      status_note="Demo company")
+    db.add(demo_co)
+    db.flush()
+    users["employer"].company_id = demo_co.id
     seed_catalog(db, org)
     for j in sample_jobs():
         jobsvc.upsert_job(db, {**j, "source": "seed"})
