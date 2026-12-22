@@ -5,6 +5,7 @@ import { Spinner } from "./components/ui";
 import { useAuth, type Role } from "./lib/auth";
 import Companies from "./pages/admin/Companies";
 import Org from "./pages/admin/Org";
+import PilotReport from "./pages/admin/PilotReport";
 import Users from "./pages/admin/Users";
 import Catalog from "./pages/Catalog";
 import Home from "./pages/Home";
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="/advising" element={<Guard roles={["advisor"]}><Advising /></Guard>} />
         <Route path="/verify" element={<Guard roles={["advisor"]}><Verifications /></Guard>} />
         <Route path="/admin/companies" element={<Guard roles={["admin"]}><Companies /></Guard>} />
+        <Route path="/admin/pilot" element={<Guard roles={["admin"]}><PilotReport /></Guard>} />
         <Route path="/admin/users" element={<Guard roles={["admin"]}><Users /></Guard>} />
         <Route path="/admin/org" element={<Guard roles={["admin"]}><Org /></Guard>} />
       </Route>

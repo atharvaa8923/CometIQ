@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, ChevronDown, ChevronUp, Clock, Mail, Plus, Sparkles, Users, X } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, ChevronUp, Clock, Mail, MessageSquare, Plus, Sparkles, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Card, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -57,6 +57,52 @@ function PostJob({ open, onClose, onPosted }: { open: boolean; onClose: () => vo
       </div>
     </Modal>
   );
+}
+
+const RATING_LABEL = ["", "Not useful", "Slightly useful", "Somewhat useful", "Useful", "Very useful"];
+
+/** "Was this ranking useful?" — the pilot's measure of whether companies agree with the top of the list. */
+function RankingFeedback({ jid }: { jid: string }) {
+  const toast = useToast();
+  const fb = useApi<{ rating: number | null; comment: string | null }>(`/match/employer/jobs/${jid}/ranking-feedback`);
+  const [rating, setRating] = useState<number | null>(null);
+  const [comment, setComment] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { setRating(null); setComment(null); setEditing(false); }, [jid]);
+  const current = rating ?? fb.data?.rating ?? null;
+  const save = async () => {
+    if (!current) return;
+    try {
+      await api.put(`/match/employer/jobs/${jid}/ranking-feedback`, { rating: current, comment: comment ?? fb.data?.comment ?? null });
+      toast("Thanks — your feedback helps the university improve the ranking"); setEditing(false); setRating(null); setComment(null); fb.reload();
+    } catch (e) { toast((e as Error).message, "error"); }
+  };
+  if (fb.loading || !fb.data) return null;
+  if (fb.data.rating && !editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-sm text-slate-600">
+        <MessageSquare className="h-4 w-4 text-comet-700" aria-hidden />You rated this ranking <b className="text-slate-800">{fb.data.rating}/5 · {RATING_LABEL[fb.data.rating]}</b>.
+        <button className="btn-ghost btn-sm" onClick={() => setEditing(true)}>Change</button>
+      </div>);
+  }
+  return (
+    <div className="space-y-3 border-t border-slate-100 bg-slate-50 px-5 py-4">
+      <fieldset>
+        <legend className="text-sm font-semibold text-slate-800">Was this ranking useful?</legend>
+        <p className="text-xs text-slate-500">Do the students at the top match who you would pick? Your answer goes to the university's career team.</p>
+        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Ranking usefulness, 1 to 5">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" role="radio" aria-checked={current === n} onClick={() => setRating(n)} title={RATING_LABEL[n]}
+              className={`flex w-24 flex-col items-center rounded-lg border px-2 py-1.5 text-xs ${current === n ? "border-comet-700 bg-comet-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-comet-500"}`}>
+              <span className="text-base font-bold">{n}</span>{RATING_LABEL[n]}</button>))}
+        </div>
+      </fieldset>
+      {current && <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-64 flex-1"><span className="label">Anything we should know? (optional)</span>
+          <input className="input" maxLength={2000} placeholder="e.g. #2 lacks the SQL depth we need" value={comment ?? fb.data.comment ?? ""} onChange={(e) => setComment(e.target.value)} /></label>
+        <button className="btn-primary" onClick={save}>Send feedback</button>
+      </div>}
+    </div>);
 }
 
 interface MyCompany { id: string; name: string; status: string; can_invite: boolean; members: { id: string; full_name: string; email: string }[];
@@ -159,6 +205,7 @@ function ApprovedEmployerMatch() {
                 </div>
                 {exp === c.student.id && <div className="mt-4 space-y-4 rounded-lg bg-slate-50 p-4"><AiExplain path={`/match/employer/jobs/${jid}/candidates/${c.student.id}/explain`} /><Breakdown m={c} /></div>}
               </li>))}</ul>)}
+          {jid && <RankingFeedback jid={jid} />}
         </Card>))}
 
       {tab === "team" && <Team />}

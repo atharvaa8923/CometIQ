@@ -102,6 +102,35 @@ def patch_user(uid: str, body: PatchUser, user: User = Depends(admin_only), db: 
     return {"ok": True}
 
 
+@router.get("/pilot-report")
+def pilot_report(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    """CometMatch pilot numbers: opt-ins, eligible per job, shortlists, interviews and ranking feedback."""
+    from ..services import pilot
+
+    return pilot.build(db, user.org_id)
+
+
+@router.get("/pilot-report/export")
+def pilot_report_export(format: str = "pdf", user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    from datetime import date
+
+    from fastapi.responses import Response
+
+    from ..services import pilot, reports
+
+    if format not in ("pdf", "xlsx"):
+        raise HTTPException(400, "format must be pdf or xlsx")
+    d = pilot.build(db, user.org_id)
+    audit(db, user, "pilot_report.export", format=format)
+    db.commit()
+    name = f"cometmatch-pilot-report-{date.today():%Y-%m-%d}"
+    if format == "pdf":
+        return Response(reports.pilot_pdf(d), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
+    return Response(reports.pilot_xlsx(d), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
+
+
 @router.get("/audit")
 def audit_log(user: User = Depends(admin_only), db: Session = Depends(get_db)):
     rows = db.execute(select(AuditLog, User.email).outerjoin(User, User.id == AuditLog.user_id)

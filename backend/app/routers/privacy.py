@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import (
-    Application, AuditLog, Evidence, ForgeDraft, Job, Notification, PlanReview, StudentCourse, StudentProfile, Syllabus, User,
+    Application, AuditLog, Evidence, RankingFeedback, ForgeDraft, Job, Notification, PlanReview, StudentCourse, StudentProfile, Syllabus, User,
 )
 from ..security import audit, current_user, require_roles, verify_password
 
@@ -59,6 +59,7 @@ def collect(db: Session, user: User) -> dict:
     data["syllabi"] = [_row(s, skip=("raw_text",)) for s in db.scalars(select(Syllabus).where(Syllabus.owner_id == uid))]
     data["forge_drafts"] = [_row(d) for d in db.scalars(select(ForgeDraft).where(ForgeDraft.owner_id == uid))]
     data["posted_jobs"] = [_row(j) for j in db.scalars(select(Job).where(Job.employer_id == uid))]
+    data["ranking_feedback"] = [_row(f) for f in db.scalars(select(RankingFeedback).where(RankingFeedback.employer_id == uid))]
     data["notifications"] = [_row(n) for n in db.scalars(select(Notification).where(Notification.user_id == uid))]
     data["activity_log"] = [_row(a) for a in db.scalars(select(AuditLog).where(AuditLog.user_id == uid).order_by(AuditLog.id))]
     return data
@@ -83,7 +84,7 @@ def erase(db: Session, user: User) -> None:
             raise HTTPException(400, "Add another administrator before deleting the last one")
     for model, col in ((Application, Application.student_id), (Evidence, Evidence.student_id), (PlanReview, PlanReview.student_id),
                        (StudentCourse, StudentCourse.user_id), (Notification, Notification.user_id), (ForgeDraft, ForgeDraft.owner_id),
-                       (Syllabus, Syllabus.owner_id)):
+                       (Syllabus, Syllabus.owner_id), (RankingFeedback, RankingFeedback.employer_id)):
         for obj in db.scalars(select(model).where(col == uid)):
             db.delete(obj)  # ORM delete so child rows (files, skills, analyses) cascade on every database
     db.flush()

@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Application, Concentration, Job, Program, StudentProfile, User
+from ..models import Application, Concentration, Job, Program, RankingFeedback, StudentProfile, User
 from ..security import audit, require_roles
 from ..services import companies as companysvc
 from ..services import jobs as jobsvc
@@ -273,6 +273,7 @@ def set_status(jid: str, sid: str, body: StatusIn, user: User = Depends(employer
         a = Application(job_id=j.id, student_id=sid, status=body.status, initiated_by="employer", score=score)
         db.add(a)
     a.status, a.score = body.status, score
+    mark_stages(a, body.status)
     audit(db, user, "match.candidate.status", job=j.title, student=stu.email, status=body.status)
     msg = {"shortlisted": (f"{j.company} invited you to apply", f"{j.company} shortlisted you for {j.title}. Open CometMatch to accept the invitation."),
            "interview": (f"Interview stage: {j.title}", f"{j.company} moved your application for {j.title} to the interview stage."),
@@ -283,6 +284,51 @@ def set_status(jid: str, sid: str, body: StatusIn, user: User = Depends(employer
         notify(db, stu, f"match.{body.status}", msg[0], msg[1], "/match")
     db.commit()
     return {"status": a.status}
+
+
+# Each stage implies the ones before it (a hire was also interviewed and shortlisted).
+STAGE_FIELDS = (("shortlisted", "shortlisted_at"), ("interview", "interview_at"), ("offer", "offer_at"), ("hired", "hired_at"))
+
+
+def mark_stages(a: Application, status: str) -> None:
+    """Record the first time an application reaches each stage. Later moves (even 'rejected') keep them."""
+    names = [s for s, _ in STAGE_FIELDS]
+    if status not in names:
+        return
+    now = datetime.now(timezone.utc)
+    for stage, field in STAGE_FIELDS[: names.index(status) + 1]:
+        if getattr(a, field) is None:
+            setattr(a, field, now)
+
+
+class FeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(None, max_length=2000)
+
+
+def _feedback_out(f: RankingFeedback | None) -> dict:
+    return {"rating": f.rating, "comment": f.comment, "updated_at": f.updated_at} if f else {"rating": None, "comment": None}
+
+
+@router.get("/employer/jobs/{jid}/ranking-feedback")
+def get_ranking_feedback(jid: str, user: User = Depends(employer), db: Session = Depends(get_db)):
+    j = _own_job(db, user, jid)
+    return _feedback_out(db.scalar(select(RankingFeedback).where(RankingFeedback.job_id == j.id,
+                                                                 RankingFeedback.employer_id == user.id)))
+
+
+@router.put("/employer/jobs/{jid}/ranking-feedback")
+def rate_ranking(jid: str, body: FeedbackIn, user: User = Depends(employer), db: Session = Depends(get_db)):
+    """'Was this ranking useful?' — one answer per recruiter per job; answering again updates it."""
+    j = _own_job(db, user, jid)
+    f = db.scalar(select(RankingFeedback).where(RankingFeedback.job_id == j.id, RankingFeedback.employer_id == user.id))
+    if not f:
+        f = RankingFeedback(org_id=user.org_id, job_id=j.id, employer_id=user.id, rating=body.rating)
+        db.add(f)
+    f.rating, f.comment = body.rating, (body.comment or "").strip() or None
+    audit(db, user, "match.ranking_feedback", job=j.title, rating=body.rating)
+    db.commit()
+    return _feedback_out(f)
 
 
 @router.get("/employer/pipeline")
