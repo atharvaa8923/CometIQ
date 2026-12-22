@@ -9,6 +9,10 @@ Student skill level (0–1) per skill, best of:
 Base fit = Σ w·min(level,1) / Σ w × 100, with w = 1.0 required, 0.5 preferred.
 Bonus  = verified certification/project points whose skills the job asks for (capped at +15).
 Fit    = min(100, base + bonus). Nothing else is hidden; every point is explained in the breakdown.
+
+Eligibility (the one definition used everywhere):
+  Eligible         every required (must-have) skill at level ≥ 0.5
+  Strong eligible  Eligible and fit ≥ 50%
 """
 from collections import defaultdict
 
@@ -54,6 +58,21 @@ def student_profile(db: Session, user_id: str) -> tuple[dict[int, dict], list[di
     return student_skills(db, user_id), student_bonuses(db, user_id)
 
 
+HAS_SKILL_LEVEL = 0.5
+STRONG_FIT = 50.0
+ELIGIBILITY_RULE = {
+    "eligible": "Has every must-have skill (at least half-level evidence: a completed course, resume, or a verified or pending credential)",
+    "strong": f"Eligible and a skill fit of {int(STRONG_FIT)}% or more",
+}
+
+
+def eligibility(required_levels: list[float], score: float) -> str | None:
+    """'strong', 'eligible' or None. A job with no must-have skills makes everyone eligible."""
+    if any(lvl < HAS_SKILL_LEVEL for lvl in required_levels):
+        return None
+    return "strong" if score >= STRONG_FIT else "eligible"
+
+
 def fit_label(score: float) -> str:
     return "Strong fit" if score >= 70 else "Good fit" if score >= 50 else "Stretch" if score >= 30 else "Low fit"
 
@@ -61,12 +80,15 @@ def fit_label(score: float) -> str:
 def score_job(job: Job, skills: dict[int, dict], teach: dict[int, list[str]] | None = None,
               bonuses: list[dict] | None = None) -> dict:
     matched, partial, missing = [], [], []
+    required_levels: list[float] = []
     total = earned = 0.0
     for js in job.skills:
         w = IMPORTANCE_W.get(js.importance, 1.0)
         lvl = min(skills.get(js.skill_id, {}).get("level", 0.0), 1.0)
         total += w
         earned += w * lvl
+        if js.importance == "required":
+            required_levels.append(lvl)
         item = {"skill": js.skill.name, "category": js.skill.category, "importance": js.importance,
                 "level": round(lvl, 2), "sources": skills.get(js.skill_id, {}).get("sources", [])[:3]}
         if lvl >= 0.95:
@@ -92,7 +114,9 @@ def score_job(job: Job, skills: dict[int, dict], teach: dict[int, list[str]] | N
            + (f"; missing required: {', '.join(req_missing[:3])}" if req_missing else "; no required skills missing"))
     if applied:
         why += f"; +{bonus} bonus for verified {', '.join(a['title'] for a in applied)}"
+    elig = eligibility(required_levels, score)
     return {"score": score, "base_score": base, "bonus": bonus, "bonus_items": applied, "label": fit_label(score), "summary": why,
+            "eligibility": elig, "eligibility_label": {"strong": "Strong eligible", "eligible": "Eligible"}.get(elig),
             "matched": sorted(matched, key=order), "partial": sorted(partial, key=order), "missing": sorted(missing, key=order)}
 
 

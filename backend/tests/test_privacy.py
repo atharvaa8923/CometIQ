@@ -56,10 +56,11 @@ def test_admin_erasure_and_last_admin_guard(client, tokens):
     assert client.delete(f"/api/privacy/admin/users/{me['id']}", headers=tokens["admin"]).status_code == 400  # last admin
 
 
-def test_employer_deletion_closes_jobs(client):
+def test_employer_deletion_closes_jobs(client, tokens):
     r = client.post("/api/auth/register", json={"full_name": "Temp Employer", "email": "temp.emp@x.edu", "password": "password123",
                                                 "role": "employer", "company": "TempCo", "join_code": "COMET-UTD", "accept_terms": True}).json()
     h = {"Authorization": f"Bearer {r['token']}"}
+    client.patch(f"/api/companies/{r['user']['company_id']}", headers=tokens["admin"], json={"status": "approved"})
     j = client.post("/api/match/employer/jobs", headers=h, json={"title": "Analyst", "description": "SQL"}).json()
     client.post("/api/privacy/delete-account", headers=h, json={"password": "password123", "confirm": "DELETE"})
     with SessionLocal() as db:

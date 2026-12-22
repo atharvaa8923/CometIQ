@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Organization, PasswordReset, StudentProfile, User
+from ..models import Company, Organization, PasswordReset, StudentProfile, User
 from ..schemas import LoginIn, RegisterIn, user_out
 from ..security import audit, create_token, current_user, hash_password, verify_password
+from ..services import companies as companysvc
 from ..services import tasks
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -75,19 +76,47 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
         role = "admin"  # creator of a new organization administers it
     else:
         raise HTTPException(400, "Provide an organization join code or a new organization name")
+    company = _employer_company(db, org, email, body) if role == "employer" else None
     user = User(org_id=org.id, email=email, full_name=body.full_name.strip(), role=role,
-                company=body.company, password_hash=hash_password(body.password))
+                company=company.name if company else None, company_id=company.id if company else None,
+                password_hash=hash_password(body.password))
     from .privacy import POLICY_VERSION
 
     user.consent_version, user.consent_at = POLICY_VERSION, datetime.now(timezone.utc)
     db.add(user)
     db.flush()
     if role == "student":
-        db.add(StudentProfile(user_id=user.id))
+        db.add(StudentProfile(user_id=user.id, open_to_match=False))
     audit(db, user, "register", role=role)
+    if company:
+        from ..services.notify import notify_role
+
+        flags = companysvc.flags(company, [email])
+        notify_role(db, org.id, "admin", "company.pending", f"New company awaiting approval: {company.name}",
+                    f"{user.full_name} ({email}) signed up for {company.name}."
+                    + (f" Check: {'; '.join(f['message'] for f in flags)}." if flags else ""), "/admin/companies")
     db.commit()
     db.refresh(user)
     return {"token": create_token(user), "user": user_out(user)}
+
+
+def _employer_company(db: Session, org: Organization, email: str, body: RegisterIn) -> Company:
+    """A new recruiter creates their company, pending admin approval. Colleagues join by invitation."""
+    name = (body.company or "").strip()
+    if len(name) < 2:
+        raise HTTPException(400, "Enter your company name")
+    domain = companysvc.email_domain(email)
+    if companysvc.is_free_email(domain):
+        raise HTTPException(400, f"Sign up with your company email address, not {domain}. "
+                                 "If your company has none, ask the university's career team to add you.")
+    existing = companysvc.find_by_domain(db, org.id, domain)
+    if existing:
+        raise HTTPException(409, f"{existing.name} is already on CometIQ. Ask a colleague there to invite you from CometMatch → Team.")
+    c = Company(org_id=org.id, name=name, website=companysvc.normalize_website(body.company_website),
+                email_domain=domain, status="pending")
+    db.add(c)
+    db.flush()
+    return c
 
 
 @router.get("/me")

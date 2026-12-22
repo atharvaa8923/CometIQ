@@ -18,7 +18,7 @@ from ..models import (
 from ..security import audit, current_user, require_roles, verify_password
 
 router = APIRouter(prefix="/api/privacy", tags=["privacy"])
-POLICY_VERSION = "2026-11"
+POLICY_VERSION = "2026-12"  # 2026-12: employer visibility opt-in, company approval
 
 
 @router.get("/policy")

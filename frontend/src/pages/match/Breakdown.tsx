@@ -4,7 +4,17 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 
 export interface SkillHit { skill: string; category: string; importance: string; level: number; sources: string[]; learn_in?: string[] }
-export interface MatchResult { score: number; base_score?: number; bonus?: number; bonus_items?: { title: string; points: number }[]; label: string; summary: string; matched: SkillHit[]; partial: SkillHit[]; missing: SkillHit[] }
+export interface MatchResult { score: number; base_score?: number; bonus?: number; bonus_items?: { title: string; points: number }[]; label: string; summary: string; matched: SkillHit[]; partial: SkillHit[]; missing: SkillHit[];
+  eligibility?: "strong" | "eligible" | null; eligibility_label?: string | null }
+
+/** The one eligibility rule (see backend services/match.py): every must-have skill, and ≥ 50% fit for "strong". */
+export const ELIGIBILITY_HELP = "Eligible: has every must-have skill. Strong eligible: eligible and a skill fit of 50% or more.";
+
+export function EligibilityBadge({ value }: { value?: "strong" | "eligible" | null }) {
+  if (!value) return null;
+  return <span title={ELIGIBILITY_HELP} className={`chip ${value === "strong" ? "bg-green-100 text-green-800" : "bg-comet-50 text-comet-800"}`}>
+    {value === "strong" ? "Strong eligible" : "Eligible"}</span>;
+}
 
 export function FitBadge({ score, label }: { score: number; label: string }) {
   const tone = score >= 70 ? "bg-comet-700 text-white" : score >= 50 ? "bg-comet-100 text-comet-800" : score >= 30 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600";

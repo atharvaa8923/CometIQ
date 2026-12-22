@@ -28,6 +28,10 @@ def _visible_students(db: Session, user: User, program_id: str | None) -> tuple[
     if user.role in ("admin", "advisor"):
         return list(db.execute(q.order_by(User.full_name).limit(40)).all()), "named"
     if user.role == "employer":
+        from ..services.companies import is_approved
+
+        if not is_approved(db, user):
+            return [], "named"  # a company awaiting approval sees no students
         return list(db.execute(q.where(StudentProfile.open_to_match).order_by(User.full_name).limit(40)).all()), "named"
     if user.role == "student":
         return list(db.execute(q.where(User.id == user.id)).all()), "self"

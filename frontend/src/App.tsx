@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth, type Role } from "./lib/auth";
+import Companies from "./pages/admin/Companies";
 import Org from "./pages/admin/Org";
 import Users from "./pages/admin/Users";
 import Catalog from "./pages/Catalog";
@@ -10,6 +11,7 @@ import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import JoinTeam from "./pages/JoinTeam";
 import { AccessibilityStatement, Privacy, Terms } from "./pages/Legal";
 import ResetPassword, { ForgotPassword } from "./pages/ResetPassword";
 import Analysis from "./pages/gap/Analysis";
@@ -43,6 +45,7 @@ export default function App() {
       <Route path="/accessibility" element={<AccessibilityStatement />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/join-team" element={<JoinTeam />} />
       <Route path="/register" element={user ? <Navigate to="/app" replace /> : <Register />} />
       <Route element={<Guard><Layout /></Guard>}>
         <Route path="/app" element={<Home />} />
@@ -57,6 +60,7 @@ export default function App() {
         <Route path="/match" element={<Guard roles={["student", "employer"]}><MatchHome /></Guard>} />
         <Route path="/advising" element={<Guard roles={["advisor"]}><Advising /></Guard>} />
         <Route path="/verify" element={<Guard roles={["advisor"]}><Verifications /></Guard>} />
+        <Route path="/admin/companies" element={<Guard roles={["admin"]}><Companies /></Guard>} />
         <Route path="/admin/users" element={<Guard roles={["admin"]}><Users /></Guard>} />
         <Route path="/admin/org" element={<Guard roles={["admin"]}><Org /></Guard>} />
       </Route>

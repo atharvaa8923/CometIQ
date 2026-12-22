@@ -3,13 +3,15 @@ import { api, tokenStore } from "./api";
 
 export type Role = "admin" | "faculty" | "student" | "employer" | "advisor";
 export interface User {
-  id: string; email: string; full_name: string; role: Role; company?: string | null; email_notifications?: boolean; consent_version?: string | null;
+  id: string; email: string; full_name: string; role: Role; company?: string | null; company_id?: string | null; company_status?: "pending" | "approved" | "rejected" | null; email_notifications?: boolean; consent_version?: string | null;
   org: { id: string; name: string; slug: string; plan: string };
 }
 interface AuthCtx {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<User>;
   register: (body: Record<string, unknown>) => Promise<User>;
+  /** Store a session returned by another endpoint (e.g. accepting a team invitation). */
+  signIn: (r: { token: string; user: User }) => User;
   logout: () => void;
 }
 
@@ -31,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     finish(await api.post<{ token: string; user: User }>("/auth/register", body)), []);
   const logout = useCallback(() => { tokenStore.clear(); setUser(null); }, []);
 
-  return <Ctx.Provider value={{ user, loading, login, register, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, login, register, signIn: finish, logout }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

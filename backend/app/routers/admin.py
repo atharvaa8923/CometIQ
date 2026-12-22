@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import AuditLog, Organization, StudentProfile, User
+from ..models import AuditLog, Company, Organization, StudentProfile, User
 from ..security import audit, hash_password, require_roles
 from .dashboard import org_counts
 
@@ -22,7 +22,7 @@ def org_info(user: User = Depends(admin_only), db: Session = Depends(get_db)):
 def list_users(user: User = Depends(admin_only), db: Session = Depends(get_db)):
     rows = db.scalars(select(User).where(User.org_id == user.org_id).order_by(User.created_at.desc()))
     return [{"id": u.id, "email": u.email, "full_name": u.full_name, "role": u.role, "company": u.company,
-             "is_active": u.is_active, "created_at": u.created_at} for u in rows]
+             "company_id": u.company_id, "is_active": u.is_active, "created_at": u.created_at} for u in rows]
 
 
 class NewUser(BaseModel):
@@ -31,18 +31,45 @@ class NewUser(BaseModel):
     role: str = Field(pattern="^(admin|faculty|student|employer|advisor)$")
     password: str = Field(min_length=8)
     company: str | None = None
+    company_id: str | None = None
+
+
+def _admin_company(db: Session, admin: User, company_id: str | None, name: str | None, email: str) -> Company | None:
+    """An existing company by id or name, or a new one. Companies an admin adds are approved."""
+    from datetime import datetime, timezone
+
+    from ..services import companies as companysvc
+
+    if company_id:
+        c = db.get(Company, company_id)
+        if not c or c.org_id != admin.org_id:
+            raise HTTPException(404, "Company not found")
+        return c
+    if not name or not name.strip():
+        return None
+    c = companysvc.find_by_name(db, admin.org_id, name)
+    if c:
+        return c
+    dom = companysvc.email_domain(email)
+    c = Company(org_id=admin.org_id, name=name.strip(), email_domain=dom, status="approved",
+                allow_free_email=companysvc.is_free_email(dom), reviewed_by=admin.id, reviewed_at=datetime.now(timezone.utc))
+    db.add(c)
+    db.flush()
+    return c
 
 
 @router.post("/users", status_code=201)
 def create_user(body: NewUser, user: User = Depends(admin_only), db: Session = Depends(get_db)):
     if db.scalar(select(User.id).where(func.lower(User.email) == body.email.lower())):
         raise HTTPException(409, "Email already registered")
+    company = _admin_company(db, user, body.company_id, body.company, body.email.lower()) if body.role == "employer" else None
     u = User(org_id=user.org_id, email=body.email.lower(), full_name=body.full_name, role=body.role,
-             company=body.company, password_hash=hash_password(body.password))
+             company=company.name if company else body.company, company_id=company.id if company else None,
+             password_hash=hash_password(body.password))
     db.add(u)
     db.flush()
     if u.role == "student":
-        db.add(StudentProfile(user_id=u.id))
+        db.add(StudentProfile(user_id=u.id, open_to_match=False))
     audit(db, user, "user.create", email=u.email, role=u.role)
     db.commit()
     return {"id": u.id}
@@ -51,6 +78,7 @@ def create_user(body: NewUser, user: User = Depends(admin_only), db: Session = D
 class PatchUser(BaseModel):
     role: str | None = Field(default=None, pattern="^(admin|faculty|student|employer|advisor)$")
     is_active: bool | None = None
+    company_id: str | None = None  # link an employer to a company
 
 
 @router.patch("/users/{uid}")
@@ -63,7 +91,10 @@ def patch_user(uid: str, body: PatchUser, user: User = Depends(admin_only), db: 
     if body.role:
         u.role = body.role
         if u.role == "student" and not db.get(StudentProfile, u.id):
-            db.add(StudentProfile(user_id=u.id))
+            db.add(StudentProfile(user_id=u.id, open_to_match=False))
+    if body.company_id:
+        c = _admin_company(db, user, body.company_id, None, u.email)
+        u.company_id, u.company = c.id, c.name
     if body.is_active is not None:
         u.is_active = body.is_active
     audit(db, user, "user.update", target=u.email, **body.model_dump(exclude_none=True))

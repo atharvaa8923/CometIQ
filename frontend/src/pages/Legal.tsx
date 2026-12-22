@@ -17,14 +17,14 @@ function Shell({ title, version, children }: { title: string; version: string; c
 
 export function Privacy() {
   return (
-    <Shell title="Privacy Notice" version="2026-11">
+    <Shell title="Privacy Notice" version="2026-12">
       <p>CometIQ helps your institution align courses with industry needs, plan degrees and connect students with employers. This notice explains what we collect, why, who can see it, and the choices you have.</p>
       <h2>What we collect</h2>
       <ul>
         <li><b>Account:</b> name, email, role and institution; a hashed password (never the password itself).</li>
         <li><b>Students:</b> program, concentration, career goal, courses you record or plan, your resume (if you upload one), courses/certifications/projects you submit with any proof files, degree plans and advisor feedback, and job applications.</li>
         <li><b>Faculty:</b> syllabi you upload or import, gap analyses and syllabus drafts.</li>
-        <li><b>Employers:</b> company name, job postings and candidate status changes.</li>
+        <li><b>Employers:</b> company name and website, work email, job postings, invitations to colleagues and candidate status changes.</li>
         <li><b>Activity:</b> an audit log of important actions (sign-ins, approvals, exports) for security.</li>
       </ul>
       <h2>Why we use it</h2>
@@ -36,7 +36,7 @@ export function Privacy() {
       <h2>Who can see your information</h2>
       <ul>
         <li><b>Advisors and administrators</b> at your institution can see student records needed to advise and verify submissions.</li>
-        <li><b>Employers</b> see only students who turn on “Let partner employers find me,” and then only name, program, headline, skills and skill evidence — never full resume text, grades or plans. Turn this off at any time in CometMatch.</li>
+        <li><b>Employers</b> see only students who say yes to “Let partner employers find me” (it is off until you choose; CometMatch asks the first time you open it), and then only name, program, graduation term, headline, skills and skill evidence — never full resume text, grades, transcripts or plans. A company you apply to sees your application. Only companies approved by your institution's career team can see students. Change your choice at any time in CometMatch.</li>
         <li><b>Faculty</b> see course and market data; on the knowledge-graph map, students appear as counts, not names.</li>
         <li>We do not sell personal information.</li>
       </ul>

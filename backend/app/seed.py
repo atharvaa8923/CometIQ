@@ -1,6 +1,7 @@
 """Create tables and seed demo data (organization, users, catalog, skills, market jobs)."""
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -11,7 +12,7 @@ from .data.sample_jobs import sample_jobs
 from .data.taxonomy import SKILLS
 from .db import SessionLocal
 from .models import (
-    Concentration, ConcentrationCourse, Course, CoursePrereq, Organization, Program,
+    Company, Concentration, ConcentrationCourse, Course, CoursePrereq, Organization, Program,
     ProgramCore, Skill, StudentCourse, StudentProfile, User,
 )
 from .security import hash_password
@@ -71,13 +72,19 @@ def seed_demo(db: Session) -> None:
     org = Organization(name="The University of Texas at Dallas", slug="utd", join_code="COMET-UTD")
     db.add(org)
     db.flush()
+
+    now = datetime.now(timezone.utc)
+    lone_star = Company(org_id=org.id, name="Lone Star Analytics", website="https://lonestaranalytics.example",
+                        email_domain="cometiq.app", status="approved", reviewed_at=now)
+    db.add(lone_star)
+    db.flush()
     pw = hash_password(s.DEMO_PASSWORD)
     users = {
         "admin": User(org_id=org.id, email="admin@cometiq.app", full_name="Avery Admin", role="admin", password_hash=pw),
         "faculty": User(org_id=org.id, email="faculty@cometiq.app", full_name="Dr. Morgan Lee", role="faculty", password_hash=pw),
         "student": User(org_id=org.id, email="student@cometiq.app", full_name="Jordan Rivera", role="student", password_hash=pw),
         "employer": User(org_id=org.id, email="employer@cometiq.app", full_name="Casey Nguyen", role="employer",
-                         company="Lone Star Analytics", password_hash=pw),
+                         company="Lone Star Analytics", company_id=lone_star.id, password_hash=pw),
         "advisor": User(org_id=org.id, email="advisor@cometiq.app", full_name="Taylor Brooks", role="advisor", password_hash=pw),
     }
     from .routers.privacy import POLICY_VERSION
@@ -94,8 +101,9 @@ def seed_demo(db: Session) -> None:
     db.add(StudentProfile(user_id=users["student"].id, program_id=prog.id if prog else None,
                           concentration_id=next((c.id for c in prog.concentrations if "data science" in c.name.lower()),
                                                 prog.concentrations[0].id if prog.concentrations else None) if prog else None,
-                          career_goal="Data Scientist", start_term="Fall 2026",
-                          headline="MS Business Analytics & AI candidate"))
+                          career_goal="Data Scientist", start_term="Fall 2026", graduation_term="Spring 2028",
+                          headline="MS Business Analytics & AI candidate",
+                          open_to_match=True, match_consent_at=now))  # demo students have opted in
     if prog:
         for pc in prog.core[:2]:
             db.add(StudentCourse(user_id=users["student"].id, course_id=pc.course_id, status="completed", term="Fall 2026"))
@@ -175,7 +183,7 @@ def seed_match(db: Session, org: Organization, users: dict, pw: str) -> None:
         prog = db.scalar(select(Program).where(Program.org_id == org.id, Program.name.like(f"%{st['program']}%")))
         conc = next((c.id for c in prog.concentrations if st["conc"] and st["conc"].lower() in c.name.lower()), None) if prog else None
         prof = StudentProfile(user_id=u.id, program_id=prog.id if prog else None, concentration_id=conc, career_goal=st["goal"],
-                              headline=st["headline"])
+                              headline=st["headline"], open_to_match=True, match_consent_at=datetime.now(timezone.utc))
         set_resume(prof, st["resume"])
         db.add(prof)
         for code in st["courses"]:
