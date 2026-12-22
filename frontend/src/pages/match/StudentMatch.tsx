@@ -1,26 +1,31 @@
-import { BriefcaseBusiness, ExternalLink, FileUp, Lightbulb, Loader2, Plus, Send, TrendingUp } from "lucide-react";
+import { BriefcaseBusiness, Check, ExternalLink, EyeOff, FileUp, Lightbulb, Loader2, Plus, Send, TrendingUp, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import EvidencePortal from "./EvidencePortal";
 import { useState } from "react";
 import { Badge, Card, Empty, Modal, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { useApi } from "../../lib/hooks";
 import { useToast } from "../../lib/toast";
-import { AiExplain, Breakdown, FitBadge, type MatchResult } from "./Breakdown";
+import { AiExplain, Breakdown, EligibilityBadge, FitBadge, type MatchResult } from "./Breakdown";
 
 interface JobMatch { id: string; title: string; company: string | null; location: string | null; employment_type: string; role_family: string | null; source: string; url: string | null;
-  score: number; bonus: number; label: string; summary: string; matched: string[]; missing: string[]; can_apply: boolean; application: string | null }
+  score: number; bonus: number; label: string; summary: string; matched: string[]; missing: string[]; can_apply: boolean; application: string | null;
+  eligibility: "strong" | "eligible" | null }
 interface LearnSkill { skill_id: number; skill: string; category: string; jobs: number; points: number; points_per_job: number; current_level: number; examples: string[];
   courses: { id: string; code: string; title: string; in_program: boolean; status: string | null }[] }
 interface Tips { summary: string; tips: { title: string; detail: string; priority: string }[]; engine: string }
 interface Detail extends MatchResult { job: { id: string; title: string; company: string; location: string; description: string; url: string | null; employment_type: string }; can_apply: boolean; application: { status: string } | null }
-interface Me { headline: string | null; open_to_match: boolean; resume_filename: string | null; resume_preview: string; skills: { id: number; name: string; category: string; level: number; sources: string[] }[] }
+interface Me { headline: string | null; open_to_match: boolean; needs_match_consent: boolean; graduation_term: string | null;
+  employer_sees: string[]; employer_never_sees: string[]; resume_filename: string | null; resume_preview: string; skills: { id: number; name: string; category: string; level: number; sources: string[] }[] }
 interface AppRow { id: string; status: string; score: number; initiated_by: string; updated_at: string; job: { id: string; title: string; company: string; location: string } }
 
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1); // "Grades or GPA" → "grades or GPA"
 const STATUS_COLOR: Record<string, string> = { applied: "blue", shortlisted: "purple", interview: "orange", offer: "green", hired: "green", rejected: "red" };
 
 export default function StudentMatch() {
   const toast = useToast();
+  const { user } = useAuth();
   const [tab, setTab] = useState<"jobs" | "evidence" | "learn" | "profile" | "apps">("jobs");
   const learn = useApi<{ career_goal: string | null; skills: LearnSkill[] }>(tab === "learn" ? "/match/learn-next" : null);
   const [tips, setTips] = useState<Tips | null>(null);
@@ -51,16 +56,34 @@ export default function StudentMatch() {
     try { await api.post(`/match/jobs/${id}/apply`, {}); toast("Application sent"); detail.reload(); jobs.reload(); apps.reload(); }
     catch (e) { toast((e as Error).message, "error"); }
   };
-  const saveProfile = async (patch: Partial<Me>) => {
-    await api.put("/match/me", { headline: patch.headline ?? me.data?.headline, open_to_match: patch.open_to_match ?? me.data?.open_to_match });
-    me.reload(); toast("Profile updated");
+  const [gradTerm, setGradTerm] = useState<string | null>(null);
+  const saveProfile = async (patch: Partial<Pick<Me, "headline" | "open_to_match" | "graduation_term">>, msg = "Profile updated") => {
+    try { await api.put("/match/me", patch); me.reload(); toast(msg); } catch (e) { toast((e as Error).message, "error"); }
   };
+  const answerConsent = (yes: boolean) => saveProfile({ open_to_match: yes },
+    yes ? "Partner employers can now find you" : "You're hidden from employers. Change this any time under Skill profile.");
 
   return (
     <div className="space-y-5">
       <PageHeader icon={<BriefcaseBusiness className="h-5 w-5" />} accent="navy" title="CometMatch" subtitle="Student–Employer Talent Matching"
         actions={<label className="btn-primary cursor-pointer"><FileUp className="h-4 w-4" />{uploading ? "Analyzing…" : me.data?.resume_filename ? "Update resume" : "Upload resume"}
           <input type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>} />
+      <Modal open={!!me.data?.needs_match_consent} onClose={() => answerConsent(false)} title="Let partner employers find you?">
+        <div className="space-y-4 text-sm text-slate-700">
+          <p>Companies partnered with {user?.org.name ?? "your university"} can search for students whose skills fit their jobs. <b>You're hidden unless you say yes</b>, and you can change your mind any time.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-green-200 bg-green-50 p-3"><div className="mb-1 font-semibold text-green-900">Companies will see</div>
+              <ul className="space-y-1">{me.data?.employer_sees.map((x) => <li key={x} className="flex gap-1.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-green-700" aria-hidden />{x}</li>)}</ul></div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><div className="mb-1 font-semibold text-slate-800">Companies never see</div>
+              <ul className="space-y-1">{me.data?.employer_never_sees.map((x) => <li key={x} className="flex gap-1.5"><EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />{x}</li>)}</ul></div>
+          </div>
+          <p className="text-xs text-slate-500">Saying no doesn't stop you applying: when you apply to a job, that company sees your application.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn-ghost" onClick={() => answerConsent(false)}><X className="h-4 w-4" />Not now</button>
+            <button className="btn-accent" onClick={() => answerConsent(true)}><Check className="h-4 w-4" />Yes, let employers find me</button>
+          </div>
+        </div>
+      </Modal>
       <Tabs value={tab} onChange={setTab} tabs={[{ id: "jobs", label: "Best-fit jobs" }, { id: "evidence", label: "Courses & certifications" }, { id: "learn", label: "Skills to learn next" }, { id: "profile", label: "Skill profile & resume tips" }, { id: "apps", label: `Applications${apps.data?.length ? ` (${apps.data.length})` : ""}` }]} />
 
       {tab === "jobs" && (
@@ -77,7 +100,7 @@ export default function StudentMatch() {
                     <FitBadge score={j.score} label={j.label} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-800">{j.title}</span>
-                        {j.can_apply ? <Badge color="green">Partner employer</Badge> : <Badge>{j.source}</Badge>}{j.application && <Badge color={STATUS_COLOR[j.application]}>{j.application}</Badge>}{j.bonus > 0 && <Badge color="orange">+{j.bonus} verified bonus</Badge>}</div>
+                        {j.can_apply ? <Badge color="green">Partner employer</Badge> : <Badge>{j.source}</Badge>}{j.application && <Badge color={STATUS_COLOR[j.application]}>{j.application}</Badge>}{j.bonus > 0 && <Badge color="orange">+{j.bonus} verified bonus</Badge>}<EligibilityBadge value={j.eligibility} /></div>
                       <div className="text-xs text-slate-500">{j.company} · {j.location} · {j.employment_type}</div>
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {j.matched.map((s) => <Badge key={s} color="green">✓ {s}</Badge>)}
@@ -127,8 +150,12 @@ export default function StudentMatch() {
             <div className="space-y-4 text-sm">
               <label className="block"><span className="label">Headline</span>
                 <input className="input" value={headline ?? me.data?.headline ?? ""} onChange={(e) => setHeadline(e.target.value)} onBlur={() => headline !== null && saveProfile({ headline })} /></label>
-              <label className="flex items-center gap-2"><input type="checkbox" className="accent-comet-600" checked={me.data?.open_to_match ?? true} onChange={(e) => saveProfile({ open_to_match: e.target.checked })} />Let partner employers find me</label>
-              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Employers see your name, program, headline and skill evidence — not your full resume text.</div>
+              <label className="block"><span className="label">Graduation term</span>
+                <input className="input" placeholder="e.g. Spring 2027" value={gradTerm ?? me.data?.graduation_term ?? ""} onChange={(e) => setGradTerm(e.target.value)} onBlur={() => gradTerm !== null && saveProfile({ graduation_term: gradTerm })} /></label>
+              <label className="flex items-center gap-2"><input type="checkbox" className="accent-comet-600" checked={me.data?.open_to_match ?? false} onChange={(e) => saveProfile({ open_to_match: e.target.checked })} />Let partner employers find me</label>
+              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                {me.data?.open_to_match ? "Partner employers can find you." : "You're hidden from employers' searches. Companies you apply to still see your application."}
+                {me.data && <> Employers see: {me.data.employer_sees.map(lowerFirst).join(", ")}. Never: {me.data.employer_never_sees.map(lowerFirst).join(", ")}.</>}</div>
               {me.data?.resume_filename && <div className="text-xs text-slate-500">Resume on file: <b>{me.data.resume_filename}</b></div>}
             </div>
           </Card>
@@ -164,6 +191,7 @@ export default function StudentMatch() {
                 : <button className="btn-accent" onClick={() => apply(detail.data!.job.id)}><Send className="h-4 w-4" />{detail.data.application ? "Accept invitation" : "Apply"}</button>)
                 : detail.data.job.url && <a className="btn-ghost" href={detail.data.job.url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" />Apply on site</a>}
             </div>
+            {detail.data.eligibility_label && <div className="flex items-center gap-2 text-sm"><EligibilityBadge value={detail.data.eligibility} /><span className="text-slate-500">You have every must-have skill{detail.data.eligibility === "strong" ? " and a strong overall fit" : ""}.</span></div>}
             <AiExplain key={detail.data.job.id} path={`/match/jobs/${detail.data.job.id}/explain`} />
             <Breakdown m={detail.data} showLearn />
             {detail.data.job.description && <details className="text-sm"><summary className="cursor-pointer font-semibold text-slate-700">Job description</summary><pre className="mt-2 whitespace-pre-wrap font-sans text-slate-600">{detail.data.job.description}</pre></details>}

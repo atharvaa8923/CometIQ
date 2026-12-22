@@ -38,6 +38,11 @@ can't be done in code. Start them early; reviews take weeks.
   - [ ] **Sync now** for job sources; check postings appear for business roles.
 - [ ] CometGap → Program heatmap → **Analyze official syllabi** for the pilot program.
 - [ ] Share the **join code** with pilot faculty, advisors, students and employers.
+- [ ] **Companies:** each new employer sign-up waits under Companies until an admin approves it. Check the flags first
+      (email domain doesn't match the website, free email address, no website). Delete spam sign-ups; merge duplicates.
+      Free email addresses (gmail.com, …) are blocked for employers unless you tick "Allow free email addresses" for that
+      company or add the recruiter yourself under Users. Approved recruiters invite colleagues from CometMatch → Team.
+- [ ] **Students** are hidden from employers until they say yes to the prompt shown the first time they open CometMatch.
 
 ## 4. Pilot (one semester)
 - Scope: **MS Business Analytics & AI** — 2–3 faculty, 1–2 advisors, ~30 students, 3 partner employers.
@@ -49,9 +54,10 @@ can't be done in code. Start them early; reviews take weeks.
 - HTTPS only (HSTS in production); bcrypt passwords; JWT sessions (24 h) revoked on password change/reset;
   login and reset rate limits; single-use, 30-minute, hashed reset tokens; no account enumeration.
 - Role-based access on every API endpoint (admin, faculty, advisor, student, employer) and per-institution data isolation;
-  employers see only students who opted in, and never full resume text, grades or plans.
+  employers of admin-approved companies see only students who opted in (off by default), and never full resume text,
+  grades, transcripts or plans.
 - Uploads checked by file signature (PDF/PNG/JPG/WebP), 10 MB limit, stored in the database; syllabus downloads restricted to
   HTTPS `utdallas.edu` hosts (SSRF protection).
 - Audit log of sensitive actions; privacy controls: consent tracking, data export, account deletion, admin erasure.
 - Error reports to Sentry exclude request bodies, cookies, auth headers and user identity.
-- 62 automated tests (SQLite and PostgreSQL); axe WCAG 2.1 AA audit: 0 violations on all pages and main dialogs.
+- 70 automated tests (SQLite and PostgreSQL); axe WCAG 2.1 AA audit: 0 violations on all pages and main dialogs.

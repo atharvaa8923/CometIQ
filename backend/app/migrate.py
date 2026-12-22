@@ -27,7 +27,7 @@ def migrate() -> None:
             tables = set(inspect(conn).get_table_names())
         cfg.attributes["connection"] = conn
         if tables and "alembic_version" not in tables:
+            # Its tables match the baseline: mark that, then apply every later migration.
             log.warning("Database predates migrations: marking it as the baseline revision")
-            command.stamp(cfg, "head")
-        else:
-            command.upgrade(cfg, "head")
+            command.stamp(cfg, "0001_baseline")
+        command.upgrade(cfg, "head")

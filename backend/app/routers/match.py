@@ -1,12 +1,15 @@
 """CometMatch API — student job matching and employer talent matching."""
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Application, Concentration, Job, Program, StudentProfile, User
+from ..models import Application, Concentration, Job, Program, RankingFeedback, StudentProfile, User
 from ..security import audit, require_roles
+from ..services import companies as companysvc
 from ..services import jobs as jobsvc
 from ..services import match as matchsvc
 from ..services import parser
@@ -16,7 +19,19 @@ from .jobs import job_out
 
 router = APIRouter(prefix="/api/match", tags=["cometmatch"])
 student = require_roles("student")
-employer = require_roles("employer")
+_employer_role = require_roles("employer")
+
+
+def employer(user: User = Depends(_employer_role), db: Session = Depends(get_db)) -> User:
+    """Employers of an approved company (and admins). Pending companies get a 403 that explains the wait."""
+    companysvc.require_approved(db, user)
+    return user
+
+
+# What a student agrees to share when they opt in. Grades and transcripts are never shown to employers.
+EMPLOYER_SEES = ["Your name", "Your program and concentration", "Your skills and the evidence behind them",
+                 "Your graduation term", "Your headline"]
+EMPLOYER_NEVER_SEES = ["Grades or GPA", "Transcripts", "Your full resume text", "Your email address"]
 APP_STATUSES = ("applied", "shortlisted", "interview", "offer", "hired", "rejected")
 
 
@@ -27,25 +42,38 @@ def _visible_jobs(user: User):
 # ── Student side ───────────────────────────────────────────────────────────────
 @router.get("/me")
 def my_profile(user: User = Depends(student), db: Session = Depends(get_db)):
-    p = db.get(StudentProfile, user.id) or StudentProfile(user_id=user.id)
-    return {"headline": p.headline, "open_to_match": p.open_to_match, "resume_filename": p.resume_filename,
-            "resume_preview": (p.resume_text or "")[:1500], "skills": matchsvc.skill_profile(db, user.id)}
+    p = db.get(StudentProfile, user.id) or StudentProfile(user_id=user.id, open_to_match=False)
+    return {"headline": p.headline, "open_to_match": bool(p.open_to_match), "match_consent_at": p.match_consent_at,
+            "needs_match_consent": p.match_consent_at is None, "graduation_term": p.graduation_term,
+            "employer_sees": EMPLOYER_SEES, "employer_never_sees": EMPLOYER_NEVER_SEES,
+            "resume_filename": p.resume_filename, "resume_preview": (p.resume_text or "")[:1500],
+            "skills": matchsvc.skill_profile(db, user.id)}
 
 
 class MeIn(BaseModel):
     headline: str | None = Field(None, max_length=300)
-    open_to_match: bool = True
+    open_to_match: bool | None = None  # omitted = unchanged; any answer records the student's choice
+    graduation_term: str | None = Field(None, max_length=20)
 
 
 @router.put("/me")
 def update_me(body: MeIn, user: User = Depends(student), db: Session = Depends(get_db)):
     p = db.get(StudentProfile, user.id)
     if not p:
-        p = StudentProfile(user_id=user.id)
+        p = StudentProfile(user_id=user.id, open_to_match=False)
         db.add(p)
-    p.headline, p.open_to_match = body.headline, body.open_to_match
+    fields = body.model_fields_set
+    if "headline" in fields:
+        p.headline = body.headline
+    if "graduation_term" in fields:
+        p.graduation_term = (body.graduation_term or "").strip() or None
+    if body.open_to_match is not None:
+        changed = bool(p.open_to_match) != body.open_to_match or p.match_consent_at is None
+        p.open_to_match, p.match_consent_at = body.open_to_match, datetime.now(timezone.utc)
+        if changed:
+            audit(db, user, "match.opt_in" if body.open_to_match else "match.opt_out")
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "open_to_match": p.open_to_match}
 
 
 @router.post("/me/resume")
@@ -81,6 +109,7 @@ def my_matches(role_family: str = "", employment_type: str = "", q: str = "", po
     for j in db.scalars(stmt):
         m = matchsvc.score_job(j, skills, bonuses=bonuses)
         out.append({**job_out(j), "score": m["score"], "bonus": m["bonus"], "label": m["label"], "summary": m["summary"],
+                    "eligibility": m["eligibility"],
                     "matched": [x["skill"] for x in m["matched"]][:5], "missing": [x["skill"] for x in m["missing"] if x["importance"] == "required"][:4],
                     "can_apply": j.employer_id is not None, "application": applied.get(j.id)})
     out.sort(key=lambda x: (-x["score"], x["title"]))
@@ -197,7 +226,8 @@ def update_job(jid: str, body: PostIn, user: User = Depends(employer), db: Sessi
 
 
 @router.get("/employer/jobs/{jid}/candidates")
-def candidates(jid: str, min_score: float = 0, user: User = Depends(employer), db: Session = Depends(get_db)):
+def candidates(jid: str, min_score: float = 0, eligible_only: bool = False, user: User = Depends(employer),
+               db: Session = Depends(get_db)):
     j = _own_job(db, user, jid)
     apps = {a.student_id: a for a in db.scalars(select(Application).where(Application.job_id == j.id))}
     rows = db.execute(select(User, StudentProfile).join(StudentProfile, StudentProfile.user_id == User.id)
@@ -210,15 +240,17 @@ def candidates(jid: str, min_score: float = 0, user: User = Depends(employer), d
             continue
         sk_, bn = matchsvc.student_profile(db, u.id)
         m = matchsvc.score_job(j, sk_, bonuses=bn)
-        if m["score"] < min_score and u.id not in apps:
+        if (m["score"] < min_score or (eligible_only and not m["eligibility"])) and u.id not in apps:
             continue
         a = apps.get(u.id)
         out.append({"student": {"id": u.id, "name": u.full_name, "headline": prof.headline, "program": progs.get(prof.program_id),
                                 "concentration": concs.get(prof.concentration_id), "career_goal": prof.career_goal,
-                                "has_resume": bool(prof.resume_filename)},
+                                "graduation_term": prof.graduation_term, "has_resume": bool(prof.resume_filename)},
                     **m, "application": {"status": a.status, "initiated_by": a.initiated_by} if a else None})
     out.sort(key=lambda x: (x["application"] is None, -x["score"]))
-    return {"job": job_out(j), "candidates": out}
+    return {"job": job_out(j), "candidates": out, "eligibility_rule": matchsvc.ELIGIBILITY_RULE,
+            "counts": {"eligible": sum(1 for c in out if c["eligibility"]),
+                       "strong_eligible": sum(1 for c in out if c["eligibility"] == "strong")}}
 
 
 class StatusIn(BaseModel):
@@ -232,12 +264,16 @@ def set_status(jid: str, sid: str, body: StatusIn, user: User = Depends(employer
     if not stu or stu.org_id != user.org_id or stu.role != "student":
         raise HTTPException(404, "Student not found")
     a = db.scalar(select(Application).where(Application.job_id == j.id, Application.student_id == sid))
+    prof = db.get(StudentProfile, sid)
+    if not a and not (prof and prof.open_to_match):
+        raise HTTPException(404, "Student not found")
     sk_, bn = matchsvc.student_profile(db, sid)
     score = matchsvc.score_job(j, sk_, bonuses=bn)["score"]
     if not a:
         a = Application(job_id=j.id, student_id=sid, status=body.status, initiated_by="employer", score=score)
         db.add(a)
     a.status, a.score = body.status, score
+    mark_stages(a, body.status)
     audit(db, user, "match.candidate.status", job=j.title, student=stu.email, status=body.status)
     msg = {"shortlisted": (f"{j.company} invited you to apply", f"{j.company} shortlisted you for {j.title}. Open CometMatch to accept the invitation."),
            "interview": (f"Interview stage: {j.title}", f"{j.company} moved your application for {j.title} to the interview stage."),
@@ -248,6 +284,51 @@ def set_status(jid: str, sid: str, body: StatusIn, user: User = Depends(employer
         notify(db, stu, f"match.{body.status}", msg[0], msg[1], "/match")
     db.commit()
     return {"status": a.status}
+
+
+# Each stage implies the ones before it (a hire was also interviewed and shortlisted).
+STAGE_FIELDS = (("shortlisted", "shortlisted_at"), ("interview", "interview_at"), ("offer", "offer_at"), ("hired", "hired_at"))
+
+
+def mark_stages(a: Application, status: str) -> None:
+    """Record the first time an application reaches each stage. Later moves (even 'rejected') keep them."""
+    names = [s for s, _ in STAGE_FIELDS]
+    if status not in names:
+        return
+    now = datetime.now(timezone.utc)
+    for stage, field in STAGE_FIELDS[: names.index(status) + 1]:
+        if getattr(a, field) is None:
+            setattr(a, field, now)
+
+
+class FeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(None, max_length=2000)
+
+
+def _feedback_out(f: RankingFeedback | None) -> dict:
+    return {"rating": f.rating, "comment": f.comment, "updated_at": f.updated_at} if f else {"rating": None, "comment": None}
+
+
+@router.get("/employer/jobs/{jid}/ranking-feedback")
+def get_ranking_feedback(jid: str, user: User = Depends(employer), db: Session = Depends(get_db)):
+    j = _own_job(db, user, jid)
+    return _feedback_out(db.scalar(select(RankingFeedback).where(RankingFeedback.job_id == j.id,
+                                                                 RankingFeedback.employer_id == user.id)))
+
+
+@router.put("/employer/jobs/{jid}/ranking-feedback")
+def rate_ranking(jid: str, body: FeedbackIn, user: User = Depends(employer), db: Session = Depends(get_db)):
+    """'Was this ranking useful?' — one answer per recruiter per job; answering again updates it."""
+    j = _own_job(db, user, jid)
+    f = db.scalar(select(RankingFeedback).where(RankingFeedback.job_id == j.id, RankingFeedback.employer_id == user.id))
+    if not f:
+        f = RankingFeedback(org_id=user.org_id, job_id=j.id, employer_id=user.id, rating=body.rating)
+        db.add(f)
+    f.rating, f.comment = body.rating, (body.comment or "").strip() or None
+    audit(db, user, "match.ranking_feedback", job=j.title, rating=body.rating)
+    db.commit()
+    return _feedback_out(f)
 
 
 @router.get("/employer/pipeline")
@@ -346,7 +427,7 @@ def talent_search(skills: str = "", q: str = "", program_id: str = "", goal: str
         top = sorted(((v["level"], s) for s, v in sk_.items()), reverse=True)[:8]
         top_names = {s.id: s.name for s in db.scalars(select(Skill).where(Skill.id.in_([s for _, s in top])))}
         out.append({"student": {"id": u.id, "name": u.full_name, "headline": prof.headline, "program": progs.get(prof.program_id),
-                                "career_goal": prof.career_goal},
+                                "career_goal": prof.career_goal, "graduation_term": prof.graduation_term},
                     "score": score, "skills": hits, "top_skills": [top_names[s] for _, s in top if s in top_names],
                     "verified": verified.get(u.id, []), "skill_count": len(sk_)})
     out.sort(key=lambda x: -x["score"])

@@ -42,7 +42,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), index=True)
-    company: Mapped[str | None] = mapped_column(String(200))  # employers
+    company: Mapped[str | None] = mapped_column(String(200))  # employers: display name (mirrors Company.name)
+    # No ON DELETE action: SQLite can't reflect one added by ALTER TABLE; company delete/merge unlink users first.
+    company_id: Mapped[str | None] = mapped_column(ForeignKey("companies.id"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # tokens issued earlier are revoked
@@ -51,6 +53,35 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     org: Mapped[Organization] = relationship()
+    company_ref: Mapped["Company | None"] = relationship(foreign_keys=[company_id])
+
+
+class Company(Base):
+    """An employer organization. Its recruiters can post jobs and see students only once an admin approves it."""
+    __tablename__ = "companies"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    website: Mapped[str | None] = mapped_column(String(300))
+    email_domain: Mapped[str | None] = mapped_column(String(200), index=True)  # domain of the first recruiter's email
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | approved | rejected
+    allow_free_email: Mapped[bool] = mapped_column(Boolean, default=False)  # admin exception for gmail.com etc.
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))  # admin user id (kept as text: avoids a users↔companies FK cycle)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CompanyInvite(Base):
+    """A recruiter's invitation for a colleague (only the SHA-256 of the token is stored)."""
+    __tablename__ = "company_invites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    invited_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 # ── Skills (global taxonomy) ───────────────────────────────────────────────────
@@ -255,7 +286,9 @@ class StudentProfile(Base):
     resume_filename: Mapped[str | None] = mapped_column(String(300))
     resume_text: Mapped[str | None] = mapped_column(Text)
     resume_skills: Mapped[list] = mapped_column(JSON, default=list)  # skill ids
-    open_to_match: Mapped[bool] = mapped_column(Boolean, default=True)
+    open_to_match: Mapped[bool] = mapped_column(Boolean, default=False)  # opt-in (FERPA): employers see a student only after they agree
+    match_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when the student last answered the prompt
+    graduation_term: Mapped[str | None] = mapped_column(String(20))
 
 
 class StudentCourse(Base):
@@ -284,9 +317,28 @@ class Application(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    # First time the application reached each stage; kept when it later moves on or is rejected (pilot reporting).
+    shortlisted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    interview_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    offer_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     job: Mapped[Job] = relationship()
     student: Mapped[User] = relationship()
+
+
+class RankingFeedback(Base):
+    """A recruiter's answer to "Was this ranking useful?" (1–5) for one job's ranked candidates."""
+    __tablename__ = "ranking_feedback"
+    __table_args__ = (UniqueConstraint("job_id", "employer_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    rating: Mapped[int] = mapped_column(Integer)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
 class Evidence(Base):
