@@ -147,18 +147,20 @@ def get_analysis(aid: str, user: User = Depends(faculty), db: Session = Depends(
     s, ga = _analysis(db, user, aid)
     return {"id": ga.id, "syllabus": {"id": s.id, "title": s.title, "code": s.code, "semester": s.semester},
             "score": ga.score, "target": ga.target, "job_count": ga.job_count, "engine": ga.engine,
-            "created_at": ga.created_at, **ga.result}
+            "created_at": ga.created_at, **ga.result,
+            "partner_demand": gapsvc.course_partner_demand(db, s, ga.target)}  # live: partner jobs change after the analysis
 
 
 @router.get("/analyses/{aid}/export.{fmt}")
 def export(aid: str, fmt: str, user: User = Depends(faculty), db: Session = Depends(get_db)):
     s, ga = _analysis(db, user, aid)
     name = f"CometGap-{(s.code or s.title).replace(' ', '_')}"
+    partner = gapsvc.course_partner_demand(db, s, ga.target)
     if fmt == "pdf":
-        return Response(reports.gap_pdf(s, ga), media_type="application/pdf",
+        return Response(reports.gap_pdf(s, ga, partner), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
     if fmt == "xlsx":
-        return Response(reports.gap_xlsx(s, ga), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        return Response(reports.gap_xlsx(s, ga, partner), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
     raise HTTPException(400, "Format must be pdf or xlsx")
 
@@ -169,6 +171,17 @@ def program_heatmap(pid: str, target: str = gapsvc.ALL, top_n: int = 20, user: U
     if not p or p.org_id != user.org_id:
         raise HTTPException(404, "Program not found")
     return gapsvc.program_heatmap(db, p, target, max(8, min(top_n, 40)))
+
+
+@router.get("/partner-demand")
+def partner_demand(program_id: str | None = None, user: User = Depends(faculty), db: Session = Depends(get_db)):
+    """Must-have skills of approved partner companies' open jobs; with program_id, which of its courses teach each."""
+    if not program_id:
+        return gapsvc.partner_demand(db, user.org_id)
+    p = db.get(Program, program_id)
+    if not p or p.org_id != user.org_id:
+        raise HTTPException(404, "Program not found")
+    return gapsvc.program_partner_demand(db, p)
 
 
 # ── Official UTD syllabi (via Nebula) ─────────────────────────────────────────

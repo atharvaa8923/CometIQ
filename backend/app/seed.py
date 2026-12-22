@@ -108,8 +108,8 @@ def seed_demo(db: Session) -> None:
         for pc in prog.core[:2]:
             db.add(StudentCourse(user_id=users["student"].id, course_id=pc.course_id, status="completed", term="Fall 2026"))
     db.flush()
-    seed_sample_syllabus(db, org, users["faculty"])
     seed_match(db, org, users, pw)
+    seed_sample_syllabus(db, org, users["faculty"])  # after the partner jobs, so its analysis includes partner demand
 
 
 def _demo_certificate(title: str, name: str) -> bytes:
@@ -167,7 +167,7 @@ def seed_evidence(db: Session, org: Organization, users: dict) -> None:
 
 
 def seed_match(db: Session, org: Organization, users: dict, pw: str) -> None:
-    from .data.sample_people import DEMO_STUDENT_RESUME, EMPLOYER_JOB, STUDENTS
+    from .data.sample_people import DEMO_STUDENT_RESUME, EMPLOYER_JOB, PARTNER_COMPANIES, STUDENTS
 
     def set_resume(prof: StudentProfile, text: str) -> None:
         found = sk.extract_builtin(text)
@@ -192,6 +192,17 @@ def seed_match(db: Session, org: Organization, users: dict, pw: str) -> None:
     seed_evidence(db, org, users)
     jobsvc.upsert_job(db, {**EMPLOYER_JOB, "company": users["employer"].company, "source": "employer"},
                       org_id=org.id, employer_id=users["employer"].id)
+    now = datetime.now(timezone.utc)
+    for pc in PARTNER_COMPANIES:
+        co = Company(org_id=org.id, name=pc["name"], website=pc["website"], email_domain=pc["domain"], status="approved", reviewed_at=now)
+        db.add(co)
+        db.flush()
+        name, email = pc["recruiter"]
+        rec = User(org_id=org.id, email=email, full_name=name, role="employer", company=pc["name"], company_id=co.id, password_hash=pw)
+        db.add(rec)
+        db.flush()
+        jobsvc.upsert_job(db, {**pc["job"], "company": pc["name"], "source": "employer"}, org_id=org.id, employer_id=rec.id,
+                          skills_override=pc["skills"])
 
 
 def seed_sample_syllabus(db: Session, org: Organization, owner: User) -> None:

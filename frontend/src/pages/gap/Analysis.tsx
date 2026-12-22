@@ -6,6 +6,7 @@ import { api, download, waitForTask } from "../../lib/api";
 import { useApi } from "../../lib/hooks";
 import { PRIORITY_COLOR, STATUS, StatusLegend, StatusTag, type Status } from "../../lib/viz";
 import { TargetSelect } from "./GapHome";
+import { CoursePartnerCard, type CoursePartnerDemand } from "./PartnerDemand";
 
 interface SkillRow { skill_id: number; name: string; category: string; is_emerging: boolean; demand: number; job_count: number; status: Status; priority: string; mentions: number; evidence: string | null; taught_in?: string[] }
 interface Analysis {
@@ -14,6 +15,7 @@ interface Analysis {
   counts: Record<Status, number>; skills: SkillRow[]; gaps: SkillRow[]; strengths: { name: string; mentions: number; in_market: boolean }[];
   emerging: { name: string; demand: number; status: Status }[]; categories: { category: string; coverage: number; skills: number }[];
   recommendations: { title: string; detail: string; skills: string[]; source: string }[];
+  partner_demand: CoursePartnerDemand;
 }
 
 export default function Analysis() {
@@ -72,15 +74,15 @@ export default function Analysis() {
               {a.recommendations.map((r, i) => (
                 <li key={i} className="flex gap-3">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-comet-700 text-xs font-bold text-white">{i + 1}</span>
-                  <div><div className="font-semibold text-slate-800">{r.title}</div><div className="text-sm text-slate-600">{r.detail}</div></div>
+                  <div><div className="font-semibold text-slate-800">{r.title}{r.source === "partner" && <> <Badge color="orange">Partner employers</Badge></>}</div><div className="text-sm text-slate-600">{r.detail}</div></div>
                 </li>))}
             </ol>
           </Card>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <Card title="Industry skills vs. course content" actions={<StatusLegend />}>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title="General market: industry skills vs. course content" actions={<StatusLegend />}>
           <div className="space-y-1">
             <div className="grid grid-cols-[minmax(150px,220px)_1fr_90px] gap-3 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500"><span>Skill</span><span>Share of postings</span><span>In syllabus</span></div>
             {a.skills.map((s) => (
@@ -95,22 +97,24 @@ export default function Analysis() {
               </div>))}
           </div>
         </Card>
-        <div className="space-y-6">
-          <Card title="Coverage by skill area">
-            <div className="space-y-2.5">
-              {a.categories.map((c) => (
-                <div key={c.category} title={`${c.category}: ${c.coverage}% of demand covered (${c.skills} skills)`}>
-                  <div className="mb-0.5 flex justify-between text-xs"><span className="font-medium text-slate-700">{c.category}</span><span className="text-slate-500">{Math.round(c.coverage)}%</span></div>
-                  <div className="h-2 rounded-r bg-slate-100"><div className="h-2 rounded-r bg-comet-600" style={{ width: `${c.coverage}%` }} /></div>
-                </div>))}
-            </div>
-          </Card>
-          <Card title={<span className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-flame-500" />Emerging technologies</span>}>
-            {a.emerging.length ? <ul className="space-y-2">{a.emerging.map((e) => (
-              <li key={e.name} className="flex items-center justify-between gap-2 text-sm"><span>{e.name} <span className="text-xs text-slate-500">{Math.round(e.demand * 100)}%</span></span><StatusTag s={e.status} /></li>))}</ul>
-              : <p className="text-sm text-slate-500">No emerging technologies in this market segment yet.</p>}
-          </Card>
-        </div>
+        <CoursePartnerCard d={a.partner_demand} target={a.target} />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Coverage by skill area">
+          <div className="space-y-2.5">
+            {a.categories.map((c) => (
+              <div key={c.category} title={`${c.category}: ${c.coverage}% of demand covered (${c.skills} skills)`}>
+                <div className="mb-0.5 flex justify-between text-xs"><span className="font-medium text-slate-700">{c.category}</span><span className="text-slate-500">{Math.round(c.coverage)}%</span></div>
+                <div className="h-2 rounded-r bg-slate-100"><div className="h-2 rounded-r bg-comet-600" style={{ width: `${c.coverage}%` }} /></div>
+              </div>))}
+          </div>
+        </Card>
+        <Card title={<span className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-flame-500" />Emerging technologies</span>}>
+          {a.emerging.length ? <ul className="space-y-2">{a.emerging.map((e) => (
+            <li key={e.name} className="flex items-center justify-between gap-2 text-sm"><span>{e.name} <span className="text-xs text-slate-500">{Math.round(e.demand * 100)}%</span></span><StatusTag s={e.status} /></li>))}</ul>
+            : <p className="text-sm text-slate-500">No emerging technologies in this market segment yet.</p>}
+        </Card>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
