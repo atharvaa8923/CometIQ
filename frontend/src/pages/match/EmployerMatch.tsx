@@ -5,7 +5,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useApi } from "../../lib/hooks";
 import { useToast } from "../../lib/toast";
-import { AiExplain, Breakdown, ELIGIBILITY_HELP, EligibilityBadge, FitBadge, type MatchResult } from "./Breakdown";
+import { AiExplain, Breakdown, ELIGIBILITY_HELP, EligibilityBadge, FitBadge, MissingMustHaves, type MatchResult } from "./Breakdown";
 import TalentSearch from "./TalentSearch";
 
 interface EJob { id: string; title: string; location: string | null; employment_type: string; is_open: boolean; applications: number; skills: { name: string; importance: string }[] }
@@ -147,6 +147,7 @@ function ApprovedEmployerMatch() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-800">{c.student.name}</span><EligibilityBadge value={c.eligibility} />{c.application && <Badge color={STATUS_COLOR[c.application.status]}>{c.application.status}</Badge>}</div>
                     <div className="text-xs text-slate-500">{c.student.headline} · {c.student.program ?? "Program not set"}{c.student.concentration ? ` (${c.student.concentration})` : ""}{c.student.graduation_term ? ` · graduates ${c.student.graduation_term}` : ""}</div>
+                    <MissingMustHaves skills={c.missing_required} />
                     <div className="mt-1 text-xs text-slate-600">{c.summary}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

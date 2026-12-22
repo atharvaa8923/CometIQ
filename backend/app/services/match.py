@@ -13,6 +13,8 @@ Fit    = min(100, base + bonus). Nothing else is hidden; every point is explaine
 Eligibility (the one definition used everywhere):
   Eligible         every required (must-have) skill at level ≥ 0.5
   Strong eligible  Eligible and fit ≥ 50%
+Fit label: Strong fit (≥ 70%, and only when eligible), Good fit (≥ 50%), Stretch (≥ 30%), Low fit.
+A high score that is missing a must-have is a "Good fit" and lists the missing must-haves.
 """
 from collections import defaultdict
 
@@ -73,14 +75,18 @@ def eligibility(required_levels: list[float], score: float) -> str | None:
     return "strong" if score >= STRONG_FIT else "eligible"
 
 
-def fit_label(score: float) -> str:
-    return "Strong fit" if score >= 70 else "Good fit" if score >= 50 else "Stretch" if score >= 30 else "Low fit"
+def fit_label(score: float, eligible: bool = True) -> str:
+    """'Strong fit' needs every must-have skill as well as a high score."""
+    if score >= 70 and eligible:
+        return "Strong fit"
+    return "Good fit" if score >= 50 else "Stretch" if score >= 30 else "Low fit"
 
 
 def score_job(job: Job, skills: dict[int, dict], teach: dict[int, list[str]] | None = None,
               bonuses: list[dict] | None = None) -> dict:
     matched, partial, missing = [], [], []
     required_levels: list[float] = []
+    missing_required: list[str] = []  # must-haves below the eligibility level, same rule as eligibility()
     total = earned = 0.0
     for js in job.skills:
         w = IMPORTANCE_W.get(js.importance, 1.0)
@@ -89,6 +95,8 @@ def score_job(job: Job, skills: dict[int, dict], teach: dict[int, list[str]] | N
         earned += w * lvl
         if js.importance == "required":
             required_levels.append(lvl)
+            if lvl < HAS_SKILL_LEVEL:
+                missing_required.append(js.skill.name)
         item = {"skill": js.skill.name, "category": js.skill.category, "importance": js.importance,
                 "level": round(lvl, 2), "sources": skills.get(js.skill_id, {}).get("sources", [])[:3]}
         if lvl >= 0.95:
@@ -108,15 +116,17 @@ def score_job(job: Job, skills: dict[int, dict], teach: dict[int, list[str]] | N
             applied.append({"title": b["title"], "kind": b["kind"], "points": pts})
     score = round(min(100.0, base + bonus), 1)
     order = lambda x: (x["importance"] != "required", x["skill"])  # noqa: E731
-    req_missing = [m["skill"] for m in missing if m["importance"] == "required"]
+    req_missing = sorted(missing_required)  # same rule as eligibility and the "missing must-haves" list
     why = (f"Matches {len(matched)} of {len(job.skills)} skills"
            + (f"; partial on {len(partial)}" if partial else "")
-           + (f"; missing required: {', '.join(req_missing[:3])}" if req_missing else "; no required skills missing"))
+           + (f"; missing required: {', '.join(req_missing[:3])}{f' (+{len(req_missing) - 3} more)' if len(req_missing) > 3 else ''}"
+              if req_missing else "; no required skills missing"))
     if applied:
         why += f"; +{bonus} bonus for verified {', '.join(a['title'] for a in applied)}"
     elig = eligibility(required_levels, score)
-    return {"score": score, "base_score": base, "bonus": bonus, "bonus_items": applied, "label": fit_label(score), "summary": why,
-            "eligibility": elig, "eligibility_label": {"strong": "Strong eligible", "eligible": "Eligible"}.get(elig),
+    return {"score": score, "base_score": base, "bonus": bonus, "bonus_items": applied, "label": fit_label(score, elig is not None),
+            "summary": why, "eligibility": elig, "eligibility_label": {"strong": "Strong eligible", "eligible": "Eligible"}.get(elig),
+            "missing_required": sorted(missing_required),
             "matched": sorted(matched, key=order), "partial": sorted(partial, key=order), "missing": sorted(missing, key=order)}
 
 

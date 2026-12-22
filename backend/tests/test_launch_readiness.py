@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.db import SessionLocal
 from app.models import Application, Company, Job, Task, User
 from app.services import companies as companysvc
-from app.services.match import eligibility
+from app.services.match import eligibility, fit_label
 
 PW = "password123"
 
@@ -196,12 +196,23 @@ def test_eligibility_rule():
     assert eligibility([], 10) == "eligible"  # no must-haves
 
 
+def test_strong_fit_requires_every_must_have():
+    assert fit_label(73) == "Strong fit" and fit_label(73, eligible=False) == "Good fit"
+    assert fit_label(45, eligible=False) == "Stretch" and fit_label(10) == "Low fit"
+
+
 def test_candidates_report_eligibility(client, tokens):
     jid = _first_job(client, tokens["employer"])
     full = client.get(f"/api/match/employer/jobs/{jid}/candidates", headers=tokens["employer"]).json()
     assert set(full["eligibility_rule"]) == {"eligible", "strong"}
     for c in full["candidates"]:
         assert c["eligibility"] in ("strong", "eligible", None)
+        # the fit label and eligibility tell the same story
+        assert bool(c["missing_required"]) == (c["eligibility"] is None)
+        if c["label"] == "Strong fit":
+            assert c["eligibility"] == "strong"
+        if c["eligibility"] is None and c["score"] >= 70:
+            assert c["label"] == "Good fit"
         if c["eligibility"] == "strong":
             assert c["score"] >= 50 and c["eligibility_label"] == "Strong eligible"
     assert full["counts"]["eligible"] == sum(1 for c in full["candidates"] if c["eligibility"])
@@ -209,3 +220,4 @@ def test_candidates_report_eligibility(client, tokens):
     assert all(c["eligibility"] or c["application"] for c in only["candidates"])
     jobs = client.get("/api/match/jobs", headers=tokens["student"]).json()["items"]
     assert all("eligibility" in j for j in jobs)
+    assert not [j for j in jobs if j["label"] == "Strong fit" and not j["eligibility"]]
